@@ -1,0 +1,49 @@
+{
+  "name": "WF-98 Échec prospect",
+  "nodes": [
+    {
+      "id": "5f0c2a1e-98a1-4c1e-9b1a-000000000981",
+      "name": "Appel par un workflow",
+      "type": "n8n-nodes-base.executeWorkflowTrigger",
+      "typeVersion": 1.1,
+      "position": [0, 0],
+      "parameters": {
+        "workflowInputs": {
+          "values": [
+            { "name": "prospect_id", "type": "string" },
+            { "name": "workflow", "type": "string" },
+            { "name": "message", "type": "string" }
+          ]
+        }
+      }
+    },
+    {
+      "id": "5f0c2a1e-98a1-4c1e-9b1a-000000000982",
+      "name": "Enregistrer l'échec",
+      "type": "n8n-nodes-base.postgres",
+      "typeVersion": 2.6,
+      "position": [260, 0],
+      "alwaysOutputData": true,
+      "parameters": {
+        "operation": "executeQuery",
+        "query": "select * from echec_prospect(nullif($1, '')::uuid, $2, $3);",
+        "options": {
+          "queryReplacement": "={{ [ $json.prospect_id ?? '', $json.workflow ?? 'inconnu', $json.message ?? '' ] }}"
+        }
+      },
+      "credentials": {
+        "postgres": { "name": "Supabase" }
+      }
+    }
+  ],
+  "connections": {
+    "Appel par un workflow": {
+      "main": [[{ "node": "Enregistrer l'échec", "type": "main", "index": 0 }]]
+    }
+  },
+  "settings": {
+    "executionOrder": "v1",
+    "errorWorkflow": "WF-99 Erreurs globales"
+  },
+  "pinData": {}
+}

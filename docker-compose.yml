@@ -1,0 +1,86 @@
+# Pile locale des paliers 1 et 2 (cahier des charges, section 2, « Infrastructure »).
+# n8n en mode queue : l'instance principale reçoit les déclenchements, le worker exécute.
+# Postgres ici est la base interne de n8n ; les prospects vivent dans Supabase.
+# Caddy n'est ajouté qu'au palier 3, sur le VPS. En local, le tunnel Cloudflare donne l'adresse HTTPS.
+
+x-n8n: &n8n
+  image: n8nio/n8n:${N8N_VERSION:-2.44.5}
+  restart: unless-stopped
+  environment: &n8n-env
+    DB_TYPE: postgresdb
+    DB_POSTGRESDB_HOST: postgres
+    DB_POSTGRESDB_DATABASE: n8n
+    DB_POSTGRESDB_USER: n8n
+    DB_POSTGRESDB_PASSWORD: ${POSTGRES_PASSWORD:?à définir dans .env}
+    EXECUTIONS_MODE: queue
+    QUEUE_BULL_REDIS_HOST: redis
+    OFFLOAD_MANUAL_EXECUTIONS_TO_WORKERS: "true"
+    N8N_ENCRYPTION_KEY: ${N8N_ENCRYPTION_KEY:?à définir dans .env}
+    GENERIC_TIMEZONE: Europe/Paris
+    TZ: Europe/Paris
+    N8N_DIAGNOSTICS_ENABLED: "false"
+    N8N_PERSONALIZATION_ENABLED: "false"
+    N8N_WEBHOOK_URL: ${WEBHOOK_URL:-http://localhost:5678/}   # WEBHOOK_URL est déprécié depuis n8n 2
+    # Les workflows lisent seulement TELEGRAM_CHAT_ID dans l'environnement (alertes de WF-99, validation de WF-07).
+    N8N_BLOCK_ENV_ACCESS_IN_NODE: "false"
+    TELEGRAM_CHAT_ID: ${TELEGRAM_CHAT_ID:-}
+    # Autorité de certification de Supabase (Project Settings > Database > SSL Configuration), pour vérifier
+    # le certificat du pooler au lieu d'ignorer les erreurs SSL.
+    NODE_EXTRA_CA_CERTS: /certs/supabase-ca.crt
+  volumes:
+    - ./certs:/certs:ro
+  depends_on:
+    postgres:
+      condition: service_healthy
+    redis:
+      condition: service_healthy
+
+services:
+  n8n:
+    <<: *n8n
+    ports:
+      - "127.0.0.1:5678:5678"   # cette machine seulement
+    volumes:
+      - ./certs:/certs:ro
+      - n8n_data:/home/node/.n8n
+      - ./n8n/workflows:/workflows
+    healthcheck:
+      test: ["CMD-SHELL", "wget -qO- http://127.0.0.1:5678/healthz >/dev/null || exit 1"]
+      interval: 5s
+      retries: 30
+
+  n8n-worker:
+    <<: *n8n
+    command: worker
+    depends_on:
+      n8n:
+        condition: service_healthy   # migrations faites par l'instance principale d'abord
+
+  redis:
+    image: redis:7-alpine
+    restart: unless-stopped
+    volumes:
+      - redis_data:/data
+    healthcheck:
+      test: ["CMD", "redis-cli", "ping"]
+      interval: 5s
+      retries: 10
+
+  postgres:
+    image: postgres:16-alpine
+    restart: unless-stopped
+    environment:
+      POSTGRES_DB: n8n
+      POSTGRES_USER: n8n
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?à définir dans .env}
+    volumes:
+      - postgres_data:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U n8n -d n8n"]
+      interval: 5s
+      retries: 10
+
+volumes:
+  n8n_data:
+  redis_data:
+  postgres_data:

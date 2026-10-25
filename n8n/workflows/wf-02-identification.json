@@ -1,0 +1,460 @@
+{
+  "name": "WF-02 Identification",
+  "nodes": [
+    {
+      "id": "5f0c2a1e-02a1-4c1e-9b1a-000000000201",
+      "name": "Appel par l'orchestrateur",
+      "type": "n8n-nodes-base.executeWorkflowTrigger",
+      "typeVersion": 1.1,
+      "position": [
+        0,
+        0
+      ],
+      "parameters": {
+        "workflowInputs": {
+          "values": [
+            {
+              "name": "campagne_id",
+              "type": "string"
+            },
+            {
+              "name": "lot",
+              "type": "number"
+            }
+          ]
+        }
+      }
+    },
+    {
+      "id": "5f0c2a1e-02a1-4c1e-9b1a-000000000202",
+      "name": "Réserver un lot",
+      "type": "n8n-nodes-base.postgres",
+      "typeVersion": 2.6,
+      "position": [
+        220,
+        0
+      ],
+      "parameters": {
+        "operation": "executeQuery",
+        "query": "select * from reserver_lot('nouveau', $1);",
+        "options": {
+          "queryReplacement": "={{ [ Number($json.lot) || 10 ] }}"
+        }
+      },
+      "credentials": {
+        "postgres": {
+          "name": "Supabase"
+        }
+      }
+    },
+    {
+      "id": "5f0c2a1e-02a1-4c1e-9b1a-000000000203",
+      "name": "Plan du site (Firecrawl)",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        440,
+        0
+      ],
+      "retryOnFail": true,
+      "maxTries": 3,
+      "waitBetweenTries": 5000,
+      "onError": "continueErrorOutput",
+      "parameters": {
+        "method": "POST",
+        "url": "https://api.firecrawl.dev/v2/map",
+        "options": {
+          "timeout": 60000,
+          "batching": {
+            "batch": {
+              "batchSize": 1,
+              "batchInterval": 6500
+            }
+          }
+        },
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "={{ JSON.stringify({ \"url\": $json.site_url, \"limit\": 200 }) }}",
+        "authentication": "genericCredentialType",
+        "genericAuthType": "httpHeaderAuth"
+      },
+      "credentials": {
+        "httpHeaderAuth": {
+          "name": "Firecrawl"
+        }
+      }
+    },
+    {
+      "id": "5f0c2a1e-02a1-4c1e-9b1a-000000000204",
+      "name": "Choisir la page légale",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        660,
+        0
+      ],
+      "parameters": {
+        "mode": "runOnceForEachItem",
+        "jsCode": "// Choisit la page où chercher le SIREN : mentions légales, puis CGV ou CGU, sinon l'accueil du domaine (cahier, WF-02, étape 2).\nconst prospect = $('Réserver un lot').item.json;\n// Par ordre de préférence, sur le chemin seulement. Les mots seuls (« mentions », « legal ») attrapaient un article\n// de blog et une page de services le 21/10 : on exige une forme de page légale.\nconst MOTIFS = [\n  /(mentions?[-_ ]?l(e|é|%c3%a9)gales?|\\/mentions\\/?(\\.html?|\\.php)?$)/i,\n  /(legal([-_ ]?notice)?|informations?[-_ ]l(e|é|%c3%a9)gales?|imprint|impressum)\\/?(\\.html?|\\.php)?$/i,\n  /(\\bcgv\\b|\\bcgu\\b|conditions[-_ ]g(e|é|%c3%a9)n(e|é|%c3%a9)rales)/i,\n];\n// L'API map v1 rend des chaînes, la v2 des objets { url, title }.\nconst liens = (Array.isArray($json.links) ? $json.links : [])\n  .map((lien) => (typeof lien === 'string' ? lien : lien && lien.url))\n  .filter((lien) => typeof lien === 'string');\nconst chemin = (lien) => lien.replace(/^https?:\\/\\/[^\\/?#]+/i, '').replace(/[?#].*$/, '');\nconst rang = (lien) => MOTIFS.findIndex((motif) => motif.test(chemin(lien)));\nconst legale = liens\n  .filter((lien) => rang(lien) >= 0)\n  .sort((a, b) => rang(a) - rang(b) || chemin(a).length - chemin(b).length)[0];\n// À défaut, l'accueil du domaine : la fiche Google pointe souvent vers une page d'atterrissage avec suivi.\nconst racine = (prospect.site_url.match(/^(https?:\\/\\/[^\\/?#]+)/i) || [null, prospect.site_url])[1].replace(/\\/$/, '') + '/';\nreturn { json: { prospect_id: prospect.id, page_url: legale || racine, page_legale: Boolean(legale) } };"
+      }
+    },
+    {
+      "id": "5f0c2a1e-02a1-4c1e-9b1a-000000000205",
+      "name": "Lire la page (Firecrawl)",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        880,
+        0
+      ],
+      "retryOnFail": true,
+      "maxTries": 3,
+      "waitBetweenTries": 5000,
+      "onError": "continueErrorOutput",
+      "parameters": {
+        "method": "POST",
+        "url": "https://api.firecrawl.dev/v2/scrape",
+        "options": {
+          "timeout": 60000,
+          "batching": {
+            "batch": {
+              "batchSize": 1,
+              "batchInterval": 6500
+            }
+          }
+        },
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "={{ JSON.stringify({ \"url\": $json.page_url, \"formats\": [\"markdown\"], \"onlyMainContent\": false }) }}",
+        "authentication": "genericCredentialType",
+        "genericAuthType": "httpHeaderAuth"
+      },
+      "credentials": {
+        "httpHeaderAuth": {
+          "name": "Firecrawl"
+        }
+      }
+    },
+    {
+      "id": "5f0c2a1e-02a1-4c1e-9b1a-000000000206",
+      "name": "Extraire le SIREN",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        1100,
+        0
+      ],
+      "parameters": {
+        "mode": "runOnceForEachItem",
+        "jsCode": "// Cherche un SIREN près des mots SIREN, SIRET, RCS ou TVA, contrôlé par la clé de Luhn (cahier, WF-02, étape 4).\nconst prospect = $('Réserver un lot').item.json;\nconst texte = $json.data && typeof $json.data.markdown === 'string' ? $json.data.markdown : '';\n\n// Erreur serveur (site en maintenance, 503 le 21/10) : l'item part vers WF-98 et sera réessayé.\n// Une page refusée (4xx) ne reviendra pas : on continue, le plan B prendra le relais.\nconst statutHttp = $json.data && $json.data.metadata && $json.data.metadata.statusCode;\nif (statutHttp >= 500) throw new Error(`page illisible (HTTP ${statutHttp}) : ${$json.data.metadata.sourceURL || ''}`);\n\nfunction cleLuhn(chiffres) {\n  let somme = 0;\n  for (let i = 0; i < chiffres.length; i++) {\n    let chiffre = Number(chiffres[chiffres.length - 1 - i]);\n    if (i % 2 === 1) {\n      chiffre *= 2;\n      if (chiffre > 9) chiffre -= 9;\n    }\n    somme += chiffre;\n  }\n  return somme % 10 === 0;\n}\n\n// Dans les 80 caractères qui suivent chaque mot clé : suites de chiffres séparés par un espace ou un point.\n// 9 chiffres = SIREN, 14 = SIRET (on garde les 9 premiers), 11 après « TVA » = clé + SIREN.\n// Pour RCS et le registre du commerce, aussi les 40 caractères qui précèdent (« n°123 456 782 – RCS Meaux »).\n// Un mot clé précédé de « réalisé par », « hébergé par »… désigne l'agence web ou l'hébergeur : on l'ignore\n// (vu le 21/10 : le SIRET de l'agence qui a fait le site donnait le dirigeant de l'agence).\nconst PRESTATAIRE = /r[ée]alis[ée]|h[ée]berg|conception|agence web|webmaster|d[ée]velopp[ée]/i;\nfunction candidats(source) {\n  const trouves = [];\n  const motsCles = /\\b(siren|siret|r\\.?\\s?c\\.?\\s?s|tva|registre du commerce(?: et des soci[ée]t[ée]s)?)\\b/gi;\n  for (const mot of source.matchAll(motsCles)) {\n    if (PRESTATAIRE.test(source.slice(Math.max(0, mot.index - 150), mot.index))) continue;\n    const debut = mot.index + mot[0].length;\n    const cle = mot[1].toLowerCase();\n    const fenetres = [source.slice(debut, debut + 80)];\n    if (cle.startsWith('r')) fenetres.push(source.slice(Math.max(0, mot.index - 40), mot.index));\n    for (const fenetre of fenetres) {\n      for (const suite of fenetre.matchAll(/\\d(?:[\\s. ]?\\d)+/g)) {\n        const chiffres = suite[0].replace(/\\D/g, '');\n        if (cle === 'tva' && chiffres.length === 11) trouves.push(chiffres.slice(2));\n        else if (chiffres.length === 9 || chiffres.length === 14) trouves.push(chiffres.slice(0, 9));\n      }\n    }\n  }\n  return trouves;\n}\n\n// Plan B sans SIREN : le nom Google Maps sans son accroche (« Cabinet X - Expert-comptable à Meaux »).\nconst nomRecherche = (prospect.nom_entreprise || '').split(/\\s+[-–|]\\s+|,|\\(/)[0].trim();\n\nreturn {\n  json: {\n    prospect_id: prospect.id,\n    siren: candidats(texte).find(cleLuhn) || null,\n    nom_recherche: nomRecherche,\n    code_postal: prospect.code_postal || null,\n  },\n};"
+      },
+      "onError": "continueErrorOutput"
+    },
+    {
+      "id": "5f0c2a1e-02a1-4c1e-9b1a-000000000207",
+      "name": "Recherche d'entreprises",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        1320,
+        0
+      ],
+      "retryOnFail": true,
+      "maxTries": 3,
+      "waitBetweenTries": 5000,
+      "onError": "continueErrorOutput",
+      "parameters": {
+        "method": "GET",
+        "url": "={{ 'https://recherche-entreprises.api.gouv.fr/search?per_page=5&q=' + encodeURIComponent($json.siren || $json.nom_recherche) + ($json.siren || !$json.code_postal ? '' : '&code_postal=' + encodeURIComponent($json.code_postal)) }}",
+        "options": {
+          "timeout": 60000,
+          "batching": {
+            "batch": {
+              "batchSize": 1,
+              "batchInterval": 200
+            }
+          }
+        }
+      }
+    },
+    {
+      "id": "5f0c2a1e-02a1-4c1e-9b1a-000000000208",
+      "name": "Choisir l'entreprise et le dirigeant",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        1540,
+        0
+      ],
+      "parameters": {
+        "mode": "runOnceForEachItem",
+        "jsCode": "// Choisit l'entreprise puis son premier dirigeant personne physique (cahier, WF-02, étapes 5 à 7).\nconst demande = $('Extraire le SIREN').item.json;\nconst resultats = Array.isArray($json.results) ? $json.results : [];\n\n// Un cabinet d'expertise comptable a le code NAF 69.20Z (activités comptables). Vu le 21/10 : une agence web,\n// un électricien et un gestionnaire de patrimoine passaient sans ce contrôle.\nconst comptable = (r) => typeof r.activite_principale === 'string' && r.activite_principale.startsWith('69.20');\n\nlet entreprise = null;\nif (demande.siren) {\n  entreprise = resultats.find((r) => r.siren === demande.siren) || null;\n} else {\n  const cabinets = resultats.filter(comptable);\n  if (cabinets.length === 1) entreprise = cabinets[0];  // plan B : retenu seulement s'il est unique\n}\n\nfunction sortie(raison, siren, prenom, nom) {\n  return {\n    json: {\n      prospect_id: demande.prospect_id,\n      siren: siren || null,\n      dirigeant_prenom: prenom || null,\n      dirigeant_nom: nom || null,\n      raison_ecart: raison,\n    },\n  };\n}\n\nconst capitaliser = (texte) => texte.toLowerCase().replace(/(^|[\\s'-])(\\p{L})/gu, (t, sep, lettre) => sep + lettre.toUpperCase());\n\nif (!entreprise) return sortie('siren_introuvable', demande.siren);\nif (!comptable(entreprise)) return sortie('hors_cible', entreprise.siren);\nif (entreprise.etat_administratif !== 'A') return sortie('entreprise_fermee', entreprise.siren);\nconst personne = (entreprise.dirigeants || []).find(\n  (d) => d.type_dirigeant === 'personne physique' && d.nom && d.prenoms);\nif (!personne) return sortie('dirigeant_personne_morale', entreprise.siren);\n// Le premier prénom suffit (cahier, WF-02, étape 6).\nreturn sortie(null, entreprise.siren, capitaliser(personne.prenoms.trim().split(/\\s+/)[0]), capitaliser(personne.nom.trim()));"
+      }
+    },
+    {
+      "id": "5f0c2a1e-02a1-4c1e-9b1a-000000000209",
+      "name": "Enregistrer l'identification",
+      "type": "n8n-nodes-base.postgres",
+      "typeVersion": 2.6,
+      "position": [
+        1760,
+        0
+      ],
+      "parameters": {
+        "operation": "executeQuery",
+        "query": "select enregistrer_identification($1::uuid, nullif($2, ''), nullif($3, ''), nullif($4, ''), nullif($5, '')) as statut;",
+        "options": {
+          "queryReplacement": "={{ [ $json.prospect_id, $json.siren ?? '', $json.dirigeant_prenom ?? '', $json.dirigeant_nom ?? '', $json.raison_ecart ?? '' ] }}",
+          "queryBatching": "independently"
+        }
+      },
+      "credentials": {
+        "postgres": {
+          "name": "Supabase"
+        }
+      }
+    },
+    {
+      "id": "5f0c2a1e-02a1-4c1e-9b1a-000000000210",
+      "name": "Bilan du lot",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        1980,
+        0
+      ],
+      "parameters": {
+        "jsCode": "// Compte le résultat du lot pour l'événement info (cahier, section 7, « Observabilité »).\nconst compte = { identifies: 0, ecartes: 0, inchanges: 0 };\nfor (const item of $input.all()) {\n  if (item.json.statut === 'identifie') compte.identifies++;\n  else if (item.json.statut === 'ecarte') compte.ecartes++;\n  else compte.inchanges++;\n}\nreturn [{ json: compte }];"
+      }
+    },
+    {
+      "id": "5f0c2a1e-02a1-4c1e-9b1a-000000000211",
+      "name": "Journaliser le bilan",
+      "type": "n8n-nodes-base.postgres",
+      "typeVersion": 2.6,
+      "position": [
+        2200,
+        0
+      ],
+      "parameters": {
+        "operation": "executeQuery",
+        "query": "insert into evenements (workflow, niveau, message, detail) values ('WF-02', 'info', 'lot identifié', jsonb_build_object('identifies', $1::int, 'ecartes', $2::int, 'inchanges', $3::int));",
+        "options": {
+          "queryReplacement": "={{ [ $json.identifies, $json.ecartes, $json.inchanges ] }}"
+        }
+      },
+      "credentials": {
+        "postgres": {
+          "name": "Supabase"
+        }
+      }
+    },
+    {
+      "id": "5f0c2a1e-02a1-4c1e-9b1a-000000000212",
+      "name": "Signaler l'échec (WF-98)",
+      "type": "n8n-nodes-base.executeWorkflow",
+      "typeVersion": 1.2,
+      "position": [
+        1100,
+        300
+      ],
+      "parameters": {
+        "source": "database",
+        "mode": "each",
+        "workflowId": {
+          "__rl": true,
+          "mode": "id",
+          "value": "WF-98 Échec prospect"
+        },
+        "workflowInputs": {
+          "mappingMode": "defineBelow",
+          "value": {
+            "prospect_id": "={{ $('Réserver un lot').item.json.id }}",
+            "workflow": "WF-02",
+            "message": "={{ (typeof $json.error === 'string' ? $json.error : ($json.error?.message ?? JSON.stringify($json.error ?? $json))).slice(0, 500) }}"
+          },
+          "matchingColumns": [],
+          "schema": [
+            {
+              "id": "prospect_id",
+              "displayName": "prospect_id",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "canBeUsedToMatch": true,
+              "type": "string"
+            },
+            {
+              "id": "workflow",
+              "displayName": "workflow",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "canBeUsedToMatch": true,
+              "type": "string"
+            },
+            {
+              "id": "message",
+              "displayName": "message",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "canBeUsedToMatch": true,
+              "type": "string"
+            }
+          ],
+          "attemptToConvertTypes": false,
+          "convertFieldsToString": true
+        },
+        "options": {
+          "waitForSubWorkflow": true
+        }
+      }
+    }
+  ],
+  "connections": {
+    "Appel par l'orchestrateur": {
+      "main": [
+        [
+          {
+            "node": "Réserver un lot",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Réserver un lot": {
+      "main": [
+        [
+          {
+            "node": "Plan du site (Firecrawl)",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Plan du site (Firecrawl)": {
+      "main": [
+        [
+          {
+            "node": "Choisir la page légale",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Signaler l'échec (WF-98)",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Choisir la page légale": {
+      "main": [
+        [
+          {
+            "node": "Lire la page (Firecrawl)",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Lire la page (Firecrawl)": {
+      "main": [
+        [
+          {
+            "node": "Extraire le SIREN",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Signaler l'échec (WF-98)",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Extraire le SIREN": {
+      "main": [
+        [
+          {
+            "node": "Recherche d'entreprises",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Signaler l'échec (WF-98)",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Recherche d'entreprises": {
+      "main": [
+        [
+          {
+            "node": "Choisir l'entreprise et le dirigeant",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Signaler l'échec (WF-98)",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Choisir l'entreprise et le dirigeant": {
+      "main": [
+        [
+          {
+            "node": "Enregistrer l'identification",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Enregistrer l'identification": {
+      "main": [
+        [
+          {
+            "node": "Bilan du lot",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Bilan du lot": {
+      "main": [
+        [
+          {
+            "node": "Journaliser le bilan",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    }
+  },
+  "settings": {
+    "executionOrder": "v1",
+    "errorWorkflow": "WF-99 Erreurs globales"
+  },
+  "pinData": {}
+}

@@ -1,0 +1,17 @@
+# Secrets
+.env
+
+# Python (tests du schéma)
+.venv/
+__pycache__/
+*.pyc
+.pytest_cache/
+
+# Données de prospects exportées à la main
+exports/
+
+# macOS
+.DS_Store
+
+# Certificat de Supabase, téléchargé par chacun depuis son projet
+certs/

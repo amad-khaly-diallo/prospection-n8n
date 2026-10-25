@@ -1,0 +1,207 @@
+{
+  "name": "WF-01 Sourcing",
+  "nodes": [
+    {
+      "id": "5f0c2a1e-01a1-4c1e-9b1a-000000000101",
+      "name": "Formulaire",
+      "type": "n8n-nodes-base.formTrigger",
+      "typeVersion": 2.2,
+      "position": [
+        0,
+        0
+      ],
+      "webhookId": "wf-01-sourcing",
+      "parameters": {
+        "formTitle": "Sourcing Google Maps",
+        "formDescription": "Cherche les cabinets de la campagne active dans une commune. Le résultat arrive sur Telegram.",
+        "formFields": {
+          "values": [
+            {
+              "fieldLabel": "Commune",
+              "placeholder": "Meaux",
+              "requiredField": true
+            },
+            {
+              "fieldLabel": "Nombre de fiches",
+              "fieldType": "number",
+              "placeholder": "30",
+              "requiredField": true
+            }
+          ]
+        },
+        "responseMode": "onReceived",
+        "options": {}
+      }
+    },
+    {
+      "id": "5f0c2a1e-01a1-4c1e-9b1a-000000000102",
+      "name": "Lire la campagne active",
+      "type": "n8n-nodes-base.postgres",
+      "typeVersion": 2.6,
+      "position": [
+        240,
+        0
+      ],
+      "parameters": {
+        "operation": "executeQuery",
+        "query": "select id, requete_maps from campagnes where active order by created_at desc limit 1;",
+        "options": {}
+      },
+      "credentials": {
+        "postgres": {
+          "name": "Supabase"
+        }
+      }
+    },
+    {
+      "id": "5f0c2a1e-01a1-4c1e-9b1a-000000000103",
+      "name": "Recherche Google Maps (Apify)",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        480,
+        0
+      ],
+      "retryOnFail": true,
+      "maxTries": 3,
+      "waitBetweenTries": 5000,
+      "alwaysOutputData": true,
+      "parameters": {
+        "method": "POST",
+        "url": "https://api.apify.com/v2/acts/compass~crawler-google-places/run-sync-get-dataset-items",
+        "authentication": "genericCredentialType",
+        "genericAuthType": "httpHeaderAuth",
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "={{ JSON.stringify({\n  \"searchStringsArray\": [$json.requete_maps],\n  \"locationQuery\": $('Formulaire').first().json['Commune'] + ', France',\n  \"maxCrawledPlacesPerSearch\": Math.max(1, Math.min(Number($('Formulaire').first().json['Nombre de fiches']) || 1, 100)),\n  \"language\": \"fr\"\n}) }}",
+        "options": {
+          "timeout": 300000
+        }
+      },
+      "credentials": {
+        "httpHeaderAuth": {
+          "name": "Apify"
+        }
+      }
+    },
+    {
+      "id": "5f0c2a1e-01a1-4c1e-9b1a-000000000104",
+      "name": "Normaliser les fiches",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        720,
+        0
+      ],
+      "parameters": {
+        "jsCode": "// Transforme les fiches Apify en lignes pour inserer_fiches (cahier, section 4, WF-01).\nconst campagne = $('Lire la campagne active').first().json;\n\n// Pages sans contenu propre ni mentions légales : comptées comme « sans site ».\nconst HOTES_SANS_SITE = ['facebook.com', 'instagram.com', 'linkedin.com', 'pagesjaunes.fr', 'google.com',\n  'business.site', 'linktr.ee', 'x.com', 'twitter.com', 'youtube.com'];\n\n// Sans l'objet URL, absent du bac à sable des nœuds Code de n8n : l'hôte est lu par expression régulière.\nfunction domaineDe(adresse) {\n  if (typeof adresse !== 'string' || !adresse.trim()) return null;\n  let texte = adresse.trim();\n  if (!/^[a-z][a-z0-9+.-]*:\\/\\//i.test(texte)) texte = 'http://' + texte;\n  const morceaux = texte.match(/^[a-z][a-z0-9+.-]*:\\/\\/(?:[^@\\/?#]*@)?([^\\/?#:]+)/i);\n  if (!morceaux) return null;\n  const hote = morceaux[1].toLowerCase().replace(/\\.$/, '').replace(/^www\\d*\\./, '');\n  return /^[\\p{L}\\p{N}-]+(\\.[\\p{L}\\p{N}-]+)+$/u.test(hote) ? hote : null;\n}\n\nfunction sansSite(domaine) {\n  return !domaine || HOTES_SANS_SITE.some((h) => domaine === h || domaine.endsWith('.' + h));\n}\n\nconst fiches = [];\nfor (const item of $input.all()) {\n  const f = item.json;\n  if (!f.placeId && !f.title) continue;  // item vide quand Apify ne trouve rien\n  const domaine = domaineDe(f.website);\n  const aucunSite = sansSite(domaine);\n  fiches.push({\n    place_id: f.placeId || null,\n    nom_entreprise: (f.title || '').trim() || 'Sans nom',\n    domaine: aucunSite ? null : domaine,\n    site_url: aucunSite ? null : f.website.trim(),\n    telephone: f.phone || null,\n    code_postal: f.postalCode || null,\n    ville: f.city || null,\n    raison_ecart: aucunSite ? 'sans_site' : (f.permanentlyClosed ? 'entreprise_fermee' : null),\n  });\n}\n\nreturn [{ json: { campagne_id: campagne.id, fiches } }];"
+      }
+    },
+    {
+      "id": "5f0c2a1e-01a1-4c1e-9b1a-000000000105",
+      "name": "Insérer les fiches",
+      "type": "n8n-nodes-base.postgres",
+      "typeVersion": 2.6,
+      "position": [
+        960,
+        0
+      ],
+      "parameters": {
+        "operation": "executeQuery",
+        "query": "select * from inserer_fiches($1::uuid, $2::jsonb);",
+        "options": {
+          "queryReplacement": "={{ [ $json.campagne_id, JSON.stringify($json.fiches) ] }}"
+        }
+      },
+      "credentials": {
+        "postgres": {
+          "name": "Supabase"
+        }
+      }
+    },
+    {
+      "id": "5f0c2a1e-01a1-4c1e-9b1a-000000000106",
+      "name": "Résumé Telegram",
+      "type": "n8n-nodes-base.telegram",
+      "typeVersion": 1.2,
+      "position": [
+        1200,
+        0
+      ],
+      "parameters": {
+        "chatId": "={{ $env.TELEGRAM_CHAT_ID }}",
+        "text": "=WF-01 {{ $('Formulaire').first().json['Commune'] }} : {{ $json.recues === 0 ? \"aucune fiche trouvée. Vérifie l'orthographe de la commune, ou essaie une commune voisine.\" : $json.recues + ' fiches reçues, ' + $json.inserees + ' nouvelles (dont ' + $json.ecartees + ' écartées, sans site ou fermées), ' + $json.ignorees + ' déjà connues.' }}",
+        "additionalFields": {
+          "appendAttribution": false
+        }
+      },
+      "credentials": {
+        "telegramApi": {
+          "name": "Telegram"
+        }
+      }
+    }
+  ],
+  "connections": {
+    "Formulaire": {
+      "main": [
+        [
+          {
+            "node": "Lire la campagne active",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Lire la campagne active": {
+      "main": [
+        [
+          {
+            "node": "Recherche Google Maps (Apify)",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Recherche Google Maps (Apify)": {
+      "main": [
+        [
+          {
+            "node": "Normaliser les fiches",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Normaliser les fiches": {
+      "main": [
+        [
+          {
+            "node": "Insérer les fiches",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Insérer les fiches": {
+      "main": [
+        [
+          {
+            "node": "Résumé Telegram",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    }
+  },
+  "settings": {
+    "executionOrder": "v1",
+    "errorWorkflow": "WF-99 Erreurs globales"
+  },
+  "pinData": {}
+}

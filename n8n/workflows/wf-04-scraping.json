@@ -1,0 +1,515 @@
+{
+  "name": "WF-04 Scraping",
+  "nodes": [
+    {
+      "id": "7adbcf25-4330-5fc6-8a0c-3e9e139e5e47",
+      "name": "Appel par l'orchestrateur",
+      "type": "n8n-nodes-base.executeWorkflowTrigger",
+      "typeVersion": 1.1,
+      "position": [
+        0,
+        300
+      ],
+      "parameters": {
+        "workflowInputs": {
+          "values": [
+            {
+              "name": "campagne_id",
+              "type": "string"
+            },
+            {
+              "name": "lot",
+              "type": "number"
+            }
+          ]
+        }
+      }
+    },
+    {
+      "id": "e90ca790-89dd-55e9-a27f-702b50461eeb",
+      "name": "Réserver un lot",
+      "type": "n8n-nodes-base.postgres",
+      "typeVersion": 2.6,
+      "position": [
+        220,
+        300
+      ],
+      "parameters": {
+        "operation": "executeQuery",
+        "query": "select * from reserver_lot('email_ok', $1);",
+        "options": {
+          "queryReplacement": "={{ [ Number($json.lot) || 10 ] }}"
+        }
+      },
+      "credentials": {
+        "postgres": {
+          "name": "Supabase"
+        }
+      }
+    },
+    {
+      "id": "b4a8090e-e511-5e82-8f44-eddf3c64c299",
+      "name": "Plan du site (Firecrawl)",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        440,
+        300
+      ],
+      "retryOnFail": true,
+      "maxTries": 3,
+      "waitBetweenTries": 5000,
+      "onError": "continueErrorOutput",
+      "parameters": {
+        "method": "POST",
+        "url": "https://api.firecrawl.dev/v2/map",
+        "options": {
+          "timeout": 60000,
+          "batching": {
+            "batch": {
+              "batchSize": 1,
+              "batchInterval": 6500
+            }
+          }
+        },
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "={{ JSON.stringify({ \"url\": $json.site_url, \"limit\": 200 }) }}",
+        "authentication": "genericCredentialType",
+        "genericAuthType": "httpHeaderAuth"
+      },
+      "credentials": {
+        "httpHeaderAuth": {
+          "name": "Firecrawl"
+        }
+      }
+    },
+    {
+      "id": "9dbed182-d051-54e4-8cfb-0fe714487b7e",
+      "name": "Choisir les pages",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        660,
+        300
+      ],
+      "parameters": {
+        "mode": "runOnceForEachItem",
+        "jsCode": "// Choisit 3 pages au plus : l'accueil, une page de services, une page de présentation (cahier, WF-04, étape 2).\nconst prospect = $('Réserver un lot').item.json;\n// Par ordre de préférence dans chaque rubrique. Les motifs du cahier d'abord, puis les formes vues sur les sites\n// réels du 25/10 (« /expertises », « /nos-missions », « /comptabilite », « /le-cabinet », « /notre-histoire »).\nconst RUBRIQUES = [\n  { ordre: 1, motifs: [/service/i, /prestation/i, /offre/i, /mission/i, /expertise/i, /comptabilit/i] },\n  { ordre: 2, motifs: [/propos/i, /qui-sommes/i, /(e|é|%c3%a9)quipe/i, /cabinet/i, /histoire/i] },\n];\nconst FICHIER = /\\.(pdf|jpe?g|png|gif|webp|svg|docx?|xlsx?|zip)$/i;\n// Blog, catégories, fichiers WordPress et recrutement ne décrivent pas le cabinet.\nconst HORS_SUJET = /^\\/(blog|actualites?|news|category|categorie|cat|author|tag|wp-content|page)(\\/|$)|emploi|recrutement|rejoindre|carriere|jobs?\\b/i;\n// Un titre d'article publié à la racine (vu le 25/10) : chemin trop long pour une page de rubrique.\nconst LONGUEUR_MAX = 60;\n// L'API map v1 rend des chaînes, la v2 des objets { url, title }.\nconst liens = (Array.isArray($json.links) ? $json.links : [])\n  .map((lien) => (typeof lien === 'string' ? lien : lien && lien.url))\n  .filter((lien) => typeof lien === 'string');\nconst hote = (lien) => ((lien.match(/^https?:\\/\\/([^\\/?#:]+)/i) || [])[1] || '').toLowerCase();\nconst domaine = String(prospect.domaine || '').toLowerCase();\nconst duSite = (lien) => hote(lien) === domaine || hote(lien).endsWith('.' + domaine);\nconst sansSuite = (lien) => lien.replace(/[?#].*$/, '');\nconst chemin = (lien) => sansSuite(lien).replace(/^https?:\\/\\/[^\\/]+/i, '');\nconst cle = (lien) => sansSuite(lien).replace(/\\/$/, '').toLowerCase();\n// L'accueil du domaine, comme WF-02 : la fiche Google pointe souvent vers une page d'atterrissage avec suivi.\nconst racine = (prospect.site_url.match(/^(https?:\\/\\/[^\\/?#]+)/i) || [null, prospect.site_url])[1].replace(/\\/$/, '') + '/';\n\nconst profondeur = (lien) => chemin(lien).split('/').filter(Boolean).length;\nconst candidats = [...new Set(liens.filter(duSite).map(sansSuite))].filter((lien) =>\n  !FICHIER.test(chemin(lien)) && !HORS_SUJET.test(chemin(lien)) && chemin(lien).length <= LONGUEUR_MAX);\nconst prises = new Set([cle(racine)]);\nconst pages = [{ prospect_id: prospect.id, page_url: racine, ordre: 0 }];\nfor (const rubrique of RUBRIQUES) {\n  const rang = (lien) => rubrique.motifs.findIndex((motif) => motif.test(chemin(lien)));\n  // Une rubrique de premier niveau plutôt qu'une page profonde (vu le 25/10 : « /comptabilite » valait mieux que\n  // « /consolidation/loffre-ifrs »), puis le motif préféré, puis le chemin le plus court.\n  const choisie = candidats\n    .filter((lien) => !prises.has(cle(lien)) && rang(lien) >= 0)\n    .sort((a, b) => profondeur(a) - profondeur(b) || rang(a) - rang(b) || chemin(a).length - chemin(b).length)[0];\n  if (choisie) {\n    prises.add(cle(choisie));\n    pages.push({ prospect_id: prospect.id, page_url: choisie, ordre: rubrique.ordre });\n  }\n}\nreturn { json: { prospect_id: prospect.id, pages } };"
+      }
+    },
+    {
+      "id": "c2d9ff7d-ef1c-5425-81e6-0ff0275c423c",
+      "name": "Découper en pages",
+      "type": "n8n-nodes-base.splitOut",
+      "typeVersion": 1,
+      "position": [
+        880,
+        300
+      ],
+      "parameters": {
+        "fieldToSplitOut": "pages",
+        "include": "noOtherFields",
+        "options": {}
+      }
+    },
+    {
+      "id": "21791c16-5aed-5ea4-9414-4d7b7ebf1308",
+      "name": "Lire les pages (Firecrawl)",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        1100,
+        300
+      ],
+      "retryOnFail": true,
+      "maxTries": 3,
+      "waitBetweenTries": 5000,
+      "onError": "continueRegularOutput",
+      "parameters": {
+        "method": "POST",
+        "url": "https://api.firecrawl.dev/v2/scrape",
+        "options": {
+          "timeout": 60000,
+          "batching": {
+            "batch": {
+              "batchSize": 1,
+              "batchInterval": 6500
+            }
+          }
+        },
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "={{ JSON.stringify({ \"url\": $json.page_url, \"formats\": [\"markdown\"], \"onlyMainContent\": true }) }}",
+        "authentication": "genericCredentialType",
+        "genericAuthType": "httpHeaderAuth"
+      },
+      "credentials": {
+        "httpHeaderAuth": {
+          "name": "Firecrawl"
+        }
+      }
+    },
+    {
+      "id": "f8573000-7184-511c-90fb-add3b3b056b5",
+      "name": "Assembler le site",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        1320,
+        300
+      ],
+      "parameters": {
+        "jsCode": "// Regroupe les pages par prospect, dans l'ordre accueil, services, présentation (cahier, WF-04, étapes 4 à 6).\nconst pages = $('Découper en pages').all().map((item) => item.json);\nconst reponses = $input.all().map((item) => item.json);\n// En « regular output », Firecrawl rend un item par page, réponse ou erreur : on les apparie par position.\n// Mieux vaut planter (WF-99) que donner à un cabinet le site d'un autre.\nif (pages.length !== reponses.length) {\n  throw new Error(`${reponses.length} réponses pour ${pages.length} pages : appariement impossible`);\n}\nconst MAX = 15000;\nconst MIN_UTILE = 500;\n// Texte utile : sans images, sans URL de liens, sans symboles Markdown, espaces réduits.\nconst utile = (texte) => texte\n  .replace(/!\\[[^\\]]*\\]\\([^)]*\\)/g, ' ')\n  .replace(/\\[([^\\]]*)\\]\\([^)]*\\)/g, '$1')\n  .replace(/https?:\\/\\/\\S+/g, ' ')\n  .replace(/[#>*_`|~=-]+/g, ' ')\n  .replace(/\\s+/g, ' ')\n  .trim().length;\n\nconst sites = new Map();\npages.forEach((page, i) => {\n  if (!sites.has(page.prospect_id)) sites.set(page.prospect_id, { lues: [], echec: null });\n  const site = sites.get(page.prospect_id);\n  const reponse = reponses[i] || {};\n  const statut = reponse.data && reponse.data.metadata && reponse.data.metadata.statusCode;\n  const markdown = reponse.data && typeof reponse.data.markdown === 'string' ? reponse.data.markdown : '';\n  // Erreur Firecrawl ou serveur (site en maintenance) : le prospect sera réessayé par WF-98, une seule fois par\n  // passage. Le message de l'erreur seulement, jamais la réponse brute (leçon de WF-03).\n  if (reponse.error) {\n    const message = typeof reponse.error === 'string' ? reponse.error : reponse.error.message;\n    site.echec = site.echec || `Firecrawl : ${String(message || 'erreur sans message')} (${page.page_url})`;\n  } else if (statut >= 500) {\n    site.echec = site.echec || `page illisible (HTTP ${statut}) : ${page.page_url}`;\n  } else if (!(statut >= 400) && markdown.trim()) {\n    site.lues.push({ ...page, markdown });  // une page refusée (4xx) ou vide est ignorée\n  }\n});\n\nreturn [...sites].map(([prospect_id, site]) => {\n  if (site.echec) return { json: { prospect_id, markdown_source: null, raison_ecart: null, echec: site.echec.slice(0, 500) } };\n  if (!site.lues.length) return { json: { prospect_id, markdown_source: null, raison_ecart: 'site_inaccessible' } };\n  const lues = site.lues.sort((a, b) => a.ordre - b.ordre);\n  if (lues.reduce((total, page) => total + utile(page.markdown), 0) < MIN_UTILE) {\n    return { json: { prospect_id, markdown_source: null, raison_ecart: 'contenu_insuffisant' } };\n  }\n  // Chaque page a sa part des 15 000 caractères (vu le 25/10 : un accueil de 15 000 caractères effaçait le reste).\n  // Les pages courtes sont servies d'abord, ce qu'elles laissent revient aux suivantes.\n  const entetes = lues.map((page) => `--- PAGE : ${page.page_url} ---\\n`);\n  const textes = lues.map((page) => page.markdown.trim());\n  let reste = MAX - entetes.reduce((total, entete) => total + entete.length, 0) - 2 * (lues.length - 1);\n  const parts = [];\n  textes.map((texte, i) => i).sort((a, b) => textes[a].length - textes[b].length).forEach((i, rang) => {\n    parts[i] = textes[i].slice(0, Math.max(0, Math.floor(reste / (lues.length - rang))));\n    reste -= parts[i].length;\n  });\n  const markdown_source = lues.map((page, i) => entetes[i] + parts[i]).join('\\n\\n').slice(0, MAX);\n  return { json: { prospect_id, markdown_source, raison_ecart: null } };\n});"
+      }
+    },
+    {
+      "parameters": {
+        "conditions": {
+          "options": {
+            "caseSensitive": true,
+            "leftValue": "",
+            "typeValidation": "loose",
+            "version": 2
+          },
+          "conditions": [
+            {
+              "id": "ce3cf1ad-b235-5016-80fb-935ae28f1271",
+              "leftValue": "={{ $json.echec }}",
+              "rightValue": "",
+              "operator": {
+                "type": "string",
+                "operation": "exists",
+                "singleValue": true
+              }
+            }
+          ],
+          "combinator": "and"
+        },
+        "looseTypeValidation": true,
+        "options": {}
+      },
+      "name": "Échec technique ?",
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2.2,
+      "position": [
+        1540,
+        300
+      ],
+      "id": "8e9e35d4-e789-56fd-9546-001ab614c483"
+    },
+    {
+      "id": "72381722-9827-53f6-a7bf-a32d82ba31b3",
+      "name": "Enregistrer le scraping",
+      "type": "n8n-nodes-base.postgres",
+      "typeVersion": 2.6,
+      "position": [
+        1760,
+        400
+      ],
+      "parameters": {
+        "operation": "executeQuery",
+        "query": "select enregistrer_scraping($1::uuid, nullif($2, ''), nullif($3, '')) as statut;",
+        "options": {
+          "queryReplacement": "={{ [ $json.prospect_id, $json.markdown_source ?? '', $json.raison_ecart ?? '' ] }}",
+          "queryBatching": "independently"
+        }
+      },
+      "credentials": {
+        "postgres": {
+          "name": "Supabase"
+        }
+      }
+    },
+    {
+      "id": "d6bc0f53-f18e-5a22-985a-62123b066936",
+      "name": "Bilan du lot",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        1980,
+        400
+      ],
+      "parameters": {
+        "jsCode": "// Compte le résultat du lot pour l'événement info (cahier, section 7, « Observabilité »).\nconst compte = { scrapes: 0, ecartes: 0, inchanges: 0 };\nfor (const item of $input.all()) {\n  if (item.json.statut === 'scrape') compte.scrapes++;\n  else if (item.json.statut === 'ecarte') compte.ecartes++;\n  else compte.inchanges++;\n}\nreturn [{ json: compte }];"
+      }
+    },
+    {
+      "id": "b994d21e-f6fb-592c-9dd6-739ea1780132",
+      "name": "Journaliser le bilan",
+      "type": "n8n-nodes-base.postgres",
+      "typeVersion": 2.6,
+      "position": [
+        2200,
+        400
+      ],
+      "parameters": {
+        "operation": "executeQuery",
+        "query": "insert into evenements (workflow, niveau, message, detail) values ('WF-04', 'info', 'lot scrapé', jsonb_build_object('scrapes', $1::int, 'ecartes', $2::int, 'inchanges', $3::int));",
+        "options": {
+          "queryReplacement": "={{ [ $json.scrapes, $json.ecartes, $json.inchanges ] }}"
+        }
+      },
+      "credentials": {
+        "postgres": {
+          "name": "Supabase"
+        }
+      }
+    },
+    {
+      "id": "0931ba65-e1c9-537e-94bf-f4be9f9e25e3",
+      "name": "Signaler l'échec (WF-98)",
+      "type": "n8n-nodes-base.executeWorkflow",
+      "typeVersion": 1.2,
+      "position": [
+        660,
+        560
+      ],
+      "parameters": {
+        "source": "database",
+        "mode": "each",
+        "workflowId": {
+          "__rl": true,
+          "mode": "id",
+          "value": "WF-98 Échec prospect"
+        },
+        "workflowInputs": {
+          "mappingMode": "defineBelow",
+          "value": {
+            "prospect_id": "={{ $('Réserver un lot').item.json.id }}",
+            "workflow": "WF-04",
+            "message": "={{ (typeof $json.error === 'string' ? $json.error : ($json.error?.message ?? JSON.stringify($json.error ?? $json))).slice(0, 500) }}"
+          },
+          "matchingColumns": [],
+          "schema": [
+            {
+              "id": "prospect_id",
+              "displayName": "prospect_id",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "canBeUsedToMatch": true,
+              "type": "string"
+            },
+            {
+              "id": "workflow",
+              "displayName": "workflow",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "canBeUsedToMatch": true,
+              "type": "string"
+            },
+            {
+              "id": "message",
+              "displayName": "message",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "canBeUsedToMatch": true,
+              "type": "string"
+            }
+          ],
+          "attemptToConvertTypes": false,
+          "convertFieldsToString": true
+        },
+        "options": {
+          "waitForSubWorkflow": true
+        }
+      }
+    },
+    {
+      "parameters": {
+        "source": "database",
+        "mode": "each",
+        "workflowId": {
+          "__rl": true,
+          "mode": "id",
+          "value": "WF-98 Échec prospect"
+        },
+        "workflowInputs": {
+          "mappingMode": "defineBelow",
+          "value": {
+            "prospect_id": "={{ $json.prospect_id }}",
+            "workflow": "WF-04",
+            "message": "={{ String($json.echec).slice(0, 500) }}"
+          },
+          "matchingColumns": [],
+          "schema": [
+            {
+              "id": "prospect_id",
+              "displayName": "prospect_id",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "canBeUsedToMatch": true,
+              "type": "string"
+            },
+            {
+              "id": "workflow",
+              "displayName": "workflow",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "canBeUsedToMatch": true,
+              "type": "string"
+            },
+            {
+              "id": "message",
+              "displayName": "message",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "canBeUsedToMatch": true,
+              "type": "string"
+            }
+          ],
+          "attemptToConvertTypes": false,
+          "convertFieldsToString": true
+        },
+        "options": {
+          "waitForSubWorkflow": true
+        }
+      },
+      "name": "Signaler l'échec du site (WF-98)",
+      "type": "n8n-nodes-base.executeWorkflow",
+      "typeVersion": 1.2,
+      "position": [
+        1760,
+        160
+      ],
+      "id": "b7f08f5e-f0b5-5c5d-864c-8397d2115baf"
+    }
+  ],
+  "connections": {
+    "Appel par l'orchestrateur": {
+      "main": [
+        [
+          {
+            "node": "Réserver un lot",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Réserver un lot": {
+      "main": [
+        [
+          {
+            "node": "Plan du site (Firecrawl)",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Plan du site (Firecrawl)": {
+      "main": [
+        [
+          {
+            "node": "Choisir les pages",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Signaler l'échec (WF-98)",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Choisir les pages": {
+      "main": [
+        [
+          {
+            "node": "Découper en pages",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Découper en pages": {
+      "main": [
+        [
+          {
+            "node": "Lire les pages (Firecrawl)",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Lire les pages (Firecrawl)": {
+      "main": [
+        [
+          {
+            "node": "Assembler le site",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Assembler le site": {
+      "main": [
+        [
+          {
+            "node": "Échec technique ?",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Échec technique ?": {
+      "main": [
+        [
+          {
+            "node": "Signaler l'échec du site (WF-98)",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Enregistrer le scraping",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Enregistrer le scraping": {
+      "main": [
+        [
+          {
+            "node": "Bilan du lot",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Bilan du lot": {
+      "main": [
+        [
+          {
+            "node": "Journaliser le bilan",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    }
+  },
+  "settings": {
+    "executionOrder": "v1",
+    "errorWorkflow": "WF-99 Erreurs globales"
+  },
+  "pinData": {}
+}

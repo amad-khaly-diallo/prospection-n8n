@@ -1,0 +1,351 @@
+-- Schéma de la machine de prospection (cahier des charges, section 3).
+-- À coller dans l'éditeur SQL de Supabase. Il peut être rejoué sans erreur.
+-- Écarts volontaires avec le cahier, testés dans tests/test_schema.py :
+--   quota_jour vaut 5 par défaut (planning du palier 2) ; raison_ecart est une liste fermée ;
+--   vues en security_invoker et droits retirés à anon et authenticated, pour que rien ne sorte par l'API publique.
+
+create table if not exists campagnes (
+  id uuid primary key default gen_random_uuid(),
+  nom text not null,
+  secteur text not null,
+  zone text not null,
+  requete_maps text not null,
+  offre text not null,              -- une phrase, injectée dans les prompts
+  quota_jour int not null default 5,
+  active boolean not null default true,
+  created_at timestamptz not null default now()
+);
+
+create table if not exists prospects (
+  id uuid primary key default gen_random_uuid(),
+  campagne_id uuid not null references campagnes(id),
+  place_id text unique,             -- identifiant Google Maps
+  nom_entreprise text not null,
+  domaine text unique not null,     -- normalisé, sans www
+  site_url text not null,
+  telephone text,
+  code_postal text,
+  ville text,
+  siren text,
+  dirigeant_prenom text,
+  dirigeant_nom text,
+  email text,
+  statut text not null default 'nouveau' check (statut in (
+    'nouveau','identifie','email_ok','scrape','analyse','brouillon',
+    'valide','envoye','repondu','ecarte','desinscrit')),
+  raison_ecart text,               -- liste fermée : contrainte prospects_raison_ecart_check ci-dessous
+  tentatives int not null default 0,
+  derniere_erreur text,
+  verrou_at timestamptz,
+  created_at timestamptz not null default now(),
+  updated_at timestamptz not null default now()
+);
+create index if not exists prospects_statut_idx on prospects (statut, updated_at);
+
+-- Date du dernier échec technique (ajout du 21/10) : après n échecs, reserver_lot attend n heures.
+alter table prospects add column if not exists echec_at timestamptz;
+
+-- Recréée à chaque passage pour qu'un ajout à la liste atteigne aussi une base existante.
+-- doublon_siren (ajout du 21/10) : deux sites du même SIREN, l'entreprise n'est contactée qu'une fois.
+alter table prospects drop constraint if exists prospects_raison_ecart_check;
+alter table prospects add constraint prospects_raison_ecart_check check (raison_ecart in (
+  'sans_site','siren_introuvable','entreprise_fermee','dirigeant_personne_morale',
+  'email_introuvable','email_non_nominatif','deja_desinscrit','site_inaccessible',
+  'contenu_insuffisant','hors_cible','citation_non_verifiee','controle_redaction',
+  'rejete_humain','rebond','erreur_technique','doublon_siren'));
+
+create table if not exists analyses (
+  prospect_id uuid primary key references prospects(id) on delete cascade,
+  markdown_source text not null,
+  pertinent boolean,
+  activite text,
+  opportunite text,
+  citation text,
+  citation_verifiee boolean not null default false,
+  confiance text,
+  modele text,
+  prompt_version text,
+  tokens_entree int,
+  tokens_sortie int,
+  created_at timestamptz not null default now()
+);
+
+create table if not exists messages (
+  id uuid primary key default gen_random_uuid(),
+  prospect_id uuid unique not null references prospects(id) on delete cascade,
+  objet text not null,
+  corps text not null,
+  prompt_version text,
+  decision text not null default 'en_attente'
+    check (decision in ('en_attente','valide','rejete')),
+  notifie_at timestamptz,
+  decide_at timestamptz,
+  envoye_at timestamptz,
+  reponse_at timestamptz
+);
+
+create table if not exists desinscriptions (
+  email text primary key,
+  domaine text,
+  created_at timestamptz not null default now()
+);
+
+create table if not exists evenements (
+  id bigint generated always as identity primary key,
+  prospect_id uuid,
+  workflow text not null,
+  niveau text not null check (niveau in ('info','alerte','erreur')),
+  message text not null,
+  detail jsonb,
+  created_at timestamptz not null default now()
+);
+
+-- updated_at automatique
+create or replace function maj_updated_at() returns trigger
+language plpgsql set search_path = public as $$
+begin new.updated_at = now(); return new; end $$;
+
+drop trigger if exists prospects_updated on prospects;
+create trigger prospects_updated before update on prospects
+for each row execute function maj_updated_at();
+
+-- réservation atomique d'un lot : skip locked saute les lignes prises par une autre exécution,
+-- un verrou de plus de 30 minutes est considéré comme abandonné, un prospect en échec attend 1 h par tentative.
+create or replace function reserver_lot(p_statut text, p_taille int)
+returns setof prospects language sql set search_path = public as $$
+  update prospects set verrou_at = now()
+  where id in (
+    select id from prospects
+    where statut = p_statut
+      and tentatives < 3
+      and (verrou_at is null or verrou_at < now() - interval '30 minutes')
+      and (echec_at is null or echec_at < now() - make_interval(hours => tentatives))
+    order by created_at
+    limit p_taille
+    for update skip locked
+  )
+  returning *;
+$$;
+
+-- échec d'un prospect, appelé par WF-98 : tentative de plus, verrou libéré, mise à l'écart au 3e échec.
+-- Un prospect sorti du flux (envoyé, répondu, désinscrit, écarté) n'est pas modifié ; l'erreur est journalisée quand même.
+create or replace function echec_prospect(p_prospect uuid, p_workflow text, p_message text)
+returns setof prospects language plpgsql set search_path = public as $$
+declare
+  v_message text := left(coalesce(p_message, 'erreur sans message'), 2000);
+  v_ligne prospects;
+begin
+  update prospects set
+    tentatives = tentatives + 1,
+    derniere_erreur = v_message,
+    echec_at = now(),
+    verrou_at = null,
+    statut = case when tentatives + 1 >= 3 then 'ecarte' else statut end,
+    raison_ecart = case when tentatives + 1 >= 3 then 'erreur_technique' else raison_ecart end
+  where id = p_prospect
+    and statut not in ('envoye', 'repondu', 'desinscrit', 'ecarte')
+  returning * into v_ligne;
+
+  insert into evenements (prospect_id, workflow, niveau, message, detail)
+  values (p_prospect, p_workflow, 'erreur', v_message,
+          case when v_ligne.id is null then jsonb_build_object('prospect_modifie', false)
+               else jsonb_build_object('tentatives', v_ligne.tentatives) end);
+
+  if v_ligne.statut = 'ecarte' then
+    insert into evenements (prospect_id, workflow, niveau, message)
+    values (p_prospect, p_workflow, 'alerte', 'prospect écarté après 3 échecs techniques');
+  end if;
+
+  if v_ligne.id is not null then
+    return next v_ligne;
+  end if;
+end $$;
+
+-- insertion des fiches Google Maps, appelée par WF-01. Aucun doublon : on conflict do nothing sur domaine et place_id.
+-- Une fiche sans site est gardée en ecarte / sans_site (domaine fictif sans-site.<place_id>) pour ne pas la ressortir.
+create or replace function inserer_fiches(p_campagne uuid, p_fiches jsonb)
+returns table (recues int, inserees int, ignorees int, ecartees int)
+language plpgsql set search_path = public as $$
+declare
+  v_recues int := jsonb_array_length(p_fiches);
+  v_inserees int;
+  v_ecartees int;
+begin
+  with nouvelles as (
+    insert into prospects (campagne_id, place_id, nom_entreprise, domaine, site_url, telephone, code_postal, ville,
+                           statut, raison_ecart)
+    select p_campagne, f.place_id, f.nom_entreprise,
+           coalesce(f.domaine, 'sans-site.' || f.place_id), coalesce(f.site_url, ''),
+           f.telephone, f.code_postal, f.ville,
+           case when f.raison_ecart is null then 'nouveau' else 'ecarte' end, f.raison_ecart
+    from jsonb_to_recordset(p_fiches) as f(place_id text, nom_entreprise text, domaine text, site_url text,
+                                           telephone text, code_postal text, ville text, raison_ecart text)
+    where f.domaine is not null or f.place_id is not null
+    on conflict do nothing
+    returning statut
+  )
+  select count(*), count(*) filter (where statut = 'ecarte') into v_inserees, v_ecartees from nouvelles;
+
+  insert into evenements (workflow, niveau, message, detail)
+  values ('WF-01', 'info', 'fiches Google Maps traitées',
+          jsonb_build_object('recues', v_recues, 'inserees', v_inserees,
+                             'ignorees', v_recues - v_inserees, 'ecartees', v_ecartees));
+
+  return query select v_recues, v_inserees, v_recues - v_inserees, v_ecartees;
+end $$;
+
+-- résultat de l'identification, appelé par WF-02 pour chaque prospect du lot.
+-- Sans raison : identifie (SIREN, prénom et nom obligatoires). Avec raison : ecarte.
+-- Un SIREN déjà porté par un prospect encore dans le flux donne ecarte / doublon_siren.
+create or replace function enregistrer_identification(p_prospect uuid, p_siren text, p_prenom text, p_nom text,
+                                                      p_raison text)
+returns text language plpgsql set search_path = public as $$
+declare
+  v_raison text := p_raison;
+  v_statut text;
+begin
+  if p_siren is not null and p_siren !~ '^[0-9]{9}$' then
+    raise exception 'SIREN mal formé : %', p_siren;
+  end if;
+  if v_raison is null and (p_siren is null or p_prenom is null or p_nom is null) then
+    raise exception 'identification incomplète pour le prospect %', p_prospect;
+  end if;
+  if v_raison is null and exists (
+    select 1 from prospects where siren = p_siren and id <> p_prospect and statut <> 'ecarte') then
+    v_raison := 'doublon_siren';
+  end if;
+
+  update prospects set
+    siren = p_siren,
+    dirigeant_prenom = case when v_raison is null then p_prenom end,
+    dirigeant_nom = case when v_raison is null then p_nom end,
+    statut = case when v_raison is null then 'identifie' else 'ecarte' end,
+    raison_ecart = v_raison,
+    verrou_at = null,
+    derniere_erreur = null
+  where id = p_prospect and statut = 'nouveau'
+  returning statut into v_statut;
+  return v_statut;
+end $$;
+
+-- résultat de la recherche d'email, appelée par WF-03 pour chaque prospect du lot.
+-- Sans raison : email_ok, sauf si l'email, son domaine ou le domaine du prospect est dans desinscriptions
+-- (deja_desinscrit). Avec raison : ecarte. L'email n'est gardé que pour email_ok (minimisation).
+create or replace function enregistrer_email(p_prospect uuid, p_email text, p_raison text)
+returns text language plpgsql set search_path = public as $$
+declare
+  v_email text := lower(trim(p_email));
+  v_raison text := p_raison;
+  v_statut text;
+begin
+  if v_raison is null and v_email is null then
+    raise exception 'email absent pour le prospect %', p_prospect;
+  end if;
+  if v_raison is null and v_email !~ '^[^@\s]+@[^@\s]+\.[^@\s]+$' then
+    raise exception 'email mal formé pour le prospect %', p_prospect;
+  end if;
+  if v_raison is null and exists (
+    select 1 from desinscriptions d, prospects p
+    where p.id = p_prospect
+      and (lower(d.email) = v_email
+           or lower(d.domaine) in (split_part(v_email, '@', 2), lower(p.domaine)))) then
+    v_raison := 'deja_desinscrit';
+  end if;
+
+  update prospects set
+    email = case when v_raison is null then v_email end,
+    statut = case when v_raison is null then 'email_ok' else 'ecarte' end,
+    raison_ecart = v_raison,
+    verrou_at = null,
+    derniere_erreur = null
+  where id = p_prospect and statut = 'identifie'
+  returning statut into v_statut;
+  return v_statut;
+end $$;
+
+-- résultat du scraping, appelé par WF-04 pour chaque prospect du lot.
+-- Sans raison : scrape, avec le Markdown assemblé dans analyses (remplacé s'il existe déjà). Avec raison : ecarte,
+-- rien n'est gardé.
+create or replace function enregistrer_scraping(p_prospect uuid, p_markdown text, p_raison text)
+returns text language plpgsql set search_path = public as $$
+declare
+  v_statut text;
+begin
+  if p_raison is null and coalesce(trim(p_markdown), '') = '' then
+    raise exception 'Markdown absent pour le prospect %', p_prospect;
+  end if;
+  if p_raison is null and length(p_markdown) > 15000 then
+    raise exception 'Markdown de plus de 15 000 caractères pour le prospect %', p_prospect;
+  end if;
+
+  update prospects set
+    statut = case when p_raison is null then 'scrape' else 'ecarte' end,
+    raison_ecart = p_raison,
+    verrou_at = null,
+    derniere_erreur = null
+  where id = p_prospect and statut = 'email_ok'
+  returning statut into v_statut;
+
+  if v_statut = 'scrape' then
+    insert into analyses (prospect_id, markdown_source) values (p_prospect, p_markdown)
+    on conflict (prospect_id) do update set markdown_source = excluded.markdown_source;
+  end if;
+  return v_statut;
+end $$;
+
+-- avant l'appel Dropcontact (WF-03) : un prospect dont le domaine est dans desinscriptions est écarté en
+-- deja_desinscrit, sans que ses données partent chez un tiers. Rend les autres prospects identifiés du lot.
+create or replace function filtrer_desinscrits(p_ids text)
+returns setof prospects language plpgsql set search_path = public as $$
+declare
+  v_ids uuid[] := coalesce(string_to_array(nullif(p_ids, ''), ',')::uuid[], '{}');
+begin
+  with ecartes as (
+    update prospects p set statut = 'ecarte', raison_ecart = 'deja_desinscrit', verrou_at = null
+    where p.id = any(v_ids) and p.statut = 'identifie'
+      and exists (select 1 from desinscriptions d where lower(d.domaine) = lower(p.domaine))
+    returning p.id
+  )
+  insert into evenements (prospect_id, workflow, niveau, message)
+  select id, 'WF-03', 'info', 'domaine désinscrit, écarté avant Dropcontact' from ecartes;
+  return query select * from prospects where id = any(v_ids) and statut = 'identifie' order by created_at;
+end $$;
+
+-- arrêt d'un lot sans faute du prospect (crédits Dropcontact épuisés, WF-03) : verrous levés, aucune tentative
+-- comptée, une alerte dans evenements. p_ids : id séparés par des virgules (forme simple à passer depuis n8n).
+create or replace function liberer_prospects(p_ids text, p_workflow text, p_message text)
+returns int language plpgsql set search_path = public as $$
+declare
+  v_ids uuid[] := coalesce(string_to_array(nullif(p_ids, ''), ',')::uuid[], '{}');
+  v_nb int;
+begin
+  update prospects set verrou_at = null where id = any(v_ids) and verrou_at is not null;
+  get diagnostics v_nb = row_count;
+  insert into evenements (workflow, niveau, message, detail)
+  values (p_workflow, 'alerte', left(coalesce(p_message, 'lot arrêté'), 2000), jsonb_build_object('prospects', v_nb));
+  return v_nb;
+end $$;
+
+-- pilotage
+create or replace view v_entonnoir with (security_invoker = true) as
+  select statut, count(*) as nb from prospects group by statut;
+
+create or replace view v_ecarts with (security_invoker = true) as
+  select raison_ecart, count(*) as nb from prospects
+  where statut = 'ecarte' group by raison_ecart order by nb desc;
+
+-- aucune table exposée à l'API publique
+alter table campagnes enable row level security;
+alter table prospects enable row level security;
+alter table analyses enable row level security;
+alter table messages enable row level security;
+alter table desinscriptions enable row level security;
+alter table evenements enable row level security;
+
+revoke all on campagnes, prospects, analyses, messages, desinscriptions, evenements,
+  v_entonnoir, v_ecarts from anon, authenticated;
+revoke all on function reserver_lot(text, int), maj_updated_at(), echec_prospect(uuid, text, text),
+  inserer_fiches(uuid, jsonb), enregistrer_identification(uuid, text, text, text, text),
+  enregistrer_email(uuid, text, text), liberer_prospects(text, text, text), filtrer_desinscrits(text),
+  enregistrer_scraping(uuid, text, text)
+  from public, anon, authenticated;

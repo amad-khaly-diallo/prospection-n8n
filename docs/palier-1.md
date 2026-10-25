@@ -1,0 +1,182 @@
+# Palier 1 : feuille de route
+
+Référence : `../facture-electronique/docs/02-cahier-des-charges-prospection.md` (sections 4 à 9).
+Condition de passage au palier 2 : 20 brouillons qu'Amad enverrait sous son nom sans hésiter,
+et la démo Factur-X de deux minutes prête. Dépense du palier : moins de 10 € (API Claude).
+
+## Décisions du 21/10/2026 (Amad)
+
+- Dépôt séparé `prospection-n8n`, à côté de `facture-electronique`. Il servira de vitrine.
+- Plafond de dépense des paliers 1 et 2 : 35 € au total.
+- Hébergement : local jusqu'au palier 3 (choix par défaut du cahier, non remis en cause).
+- Zone : la campagne reste Seine-et-Marne et est parisien, avec un argument de proximité, pour ne pas changer
+  l'allure. Paris n'est pas ajouté. Les cabinets parisiens déjà en base (recherche WF-01 à Paris pour atteindre
+  30 fiches) seront mis à part avant WF-06 : à trancher au moment de rédiger les emails.
+
+## Décisions du 23/10/2026 (Amad)
+
+- Domaine principal : `amaddiallo.dev` (déjà acheté chez OVH, DNS gérés par Vercel). Adresse `khaly@amaddiallo.dev`
+  en simple redirection (offre « redirect » gratuite du MX Plan OVH), qui suffit pour l'inscription Dropcontact.
+  Une vraie boîte (Zimbra Starter) plus tard si besoin. Jamais de prospection depuis ce domaine.
+  MX ajoutés dans Vercel le 23/10 par Claude, avec l'accord d'Amad : `mx1`, `mx2`, `mx3.mail.ovh.net` (priorités 1, 5
+  et 100), visibles le jour même sur le DNS public.
+- Domaine secondaire, pour la prospection : `amaddiallo.fr`, acheté chez OVH avec sa boîte Zimbra Starter, site
+  redirigé vers `amaddiallo.dev`. Achat avancé (prévu le 28/10) pour débloquer WF-03 et lancer le préchauffage.
+  `amaddiallo.fr` était libre le 23/10 (RDAP de l'AFNIC : 404). Acheté le 25/10 pour un an (expiration
+  25/10/2027), DNS chez OVH. Contrôle du 25/10 : MX OVH et SPF `v=spf1 include:mx.ovh.com -all` posés par OVH ;
+  DKIM et DMARC restent à faire. Second contrôle du 25/10, après rattachement à Zimbra et création de
+  `khaly@amaddiallo.fr` : MX Zimbra (`mx0` à `mx3.mail.ovh.net`), SPF `v=spf1 include:mx.ovh.com ~all`, DKIM
+  `ovhmo-selector-1` et `-2` (CNAME vers OVH, clés publiées), DMARC `v=DMARC1; p=none; rua=mailto:khaly@amaddiallo.fr`.
+  Préchauffage manuel à partir du 25/10 : premier envoi réel au plus tôt le 8/11.
+  Essai vers Gmail le 25/10 : SPF, DKIM et DMARC à PASS. Le mail est arrivé en spam (domaine du jour, sans
+  réputation) : c'est attendu, le préchauffage doit le corriger.
+- Prix relevés le 23/10, à revérifier au panier : `.fr` à 4,99 € HT la première année puis 7,79 € HT (articles de
+  juillet 2026), Zimbra Starter à 0,36 € TTC par mois et par compte (page OVHcloud). Environ 15 € la première
+  année pour les deux boîtes et le domaine.
+
+## État au 21 octobre 2026
+
+| # | Étape | État | Qui |
+| --- | --- | --- | --- |
+| 1 | Dépôt, `CLAUDE.md`, `.gitignore`, `.env.example` | Fait | Claude |
+| 2 | `supabase/schema.sql` et ses 43 tests (dont deux réservations simultanées) | Fait | Claude |
+| 3 | Pile Docker locale : n8n 2.44.5 en mode queue, worker, Redis, Postgres | Fait, tourne sur `http://localhost:5678` | Claude |
+| 4 | Compte propriétaire n8n (double authentification) | Fait | Amad |
+| 5 | Schéma appliqué sur le projet Supabase | Fait (à rejouer : echec_prospect ajoutée) | Amad (éditeur SQL), ou Claude s'il le lui confie |
+| 6 | Première campagne : `supabase/campagne-initiale.sql` prêt et testé, à coller après `schema.sql` | En partie | Amad colle |
+| 7 | Bot Telegram (BotFather) et identifiant de chat | Fait | Amad |
+| 8 | Comptes gratuits Apify et Firecrawl : faits. Dropcontact demande une adresse pro : à faire avec `khaly@amaddiallo.dev` (décision du 23/10) | En partie | Amad |
+| 9 | Clé API Claude dans la Console, petit crédit prépayé (dans le plafond de 35 €) | Fait | Amad |
+| 10 | Credentials n8n : `Supabase` (Postgres, certificat de Supabase vérifié) et `Telegram` faits ; Apify, Firecrawl, Claude au fil des workflows | En partie | Amad saisit |
+| 11 | WF-98 et WF-99 : écrits, testés, publiés. Essai réel du 21/10 : erreur volontaire, WF-99 en succès (Supabase et Telegram) ; WF-98 en succès | Fait | Claude |
+| 12 | WF-01 Sourcing : écrit, testé, publié. Recette « aucun doublon » passée le 21/10 (Meaux, 5 fiches, deux fois : les 3 fiches communes ignorées, 2 nouvelles car Google Maps a varié). 7 prospects en base. Reste : atteindre 30 cabinets | En partie | Amad lance le formulaire |
+| 13 | WF-02 Identification : passé le 21/10 sur les 30 cabinets. Après les trois séries de corrections, repassé sur les 20 cabinets remis en attente : 5 identifiés de plus (tous en NAF 69.20Z), 9 « SIREN introuvable », 1 hors cible ; 5 sites en maintenance en attente de nouvelle tentative | En partie | Claude |
+| 14 | WF-03 Email : écrit et testé hors ligne le 22/10 (plan `docs/plans/2026-10-22-wf03-email.md`). Compte et credential Dropcontact créés le 25/10. Importé le 25/10 ; essai dans n8n sur une copie à données fictives (base, Dropcontact et WF-98 remplacés), les quatre cas passent. Premier lot réel le 25/10, avec l'accord d'Amad : 10 prospects, 5 crédits consommés (45 restants), 5 sans email, 5 emails nominatifs écartés à tort (qualification en français, voir le plan, section 6). Corrigé, testé, réimporté. Reste : reprendre ces 5 prospects | En partie | Claude ; Amad décide de la reprise |
+| 15 | WF-04 Scraping : écrit le 25/10 (plan `docs/plans/2026-10-25-wf04-scraping.md`). 412 tests passés, schéma recollé dans Supabase par Amad. Importé ; essai dans n8n sur une copie à données fictives : site normal, site injoignable, site presque vide, tous conformes. Premier lot réel le 25/10 sur les 5 emails trouvés : 4 `scrape`, 1 `contenu_insuffisant` (domaine repris par un site de spam). Choix des pages et assemblage améliorés après ce lot (plan, section 5), 431 tests passés, réimporté | Fait, sous réserve de repasser les 4 cabinets déjà lus | Claude |
+| 16 | Domaine secondaire `amaddiallo.fr` et boîte, SPF, DKIM, DMARC, début du préchauffage | Avancé au 23/10 | Amad (achat), Claude (valeurs DNS et contrôle) |
+| 17 | Jeu de test de 20 sites, WF-05 et WF-06, itérations sur les prompts | À faire | Claude |
+| 18 | Tunnel Cloudflare et WF-07 Validation Telegram | À faire | Claude, Amad pour le compte Cloudflare |
+| 19 | Démo filmée de deux minutes (interface Factur-X) | À faire | Amad filme, Claude prépare le déroulé |
+| 20 | 20 brouillons validés : condition du palier 1 | À faire | Amad juge |
+
+## Calendrier recalé (glissement de deux jours, voir `facture-electronique/docs/06-reprise.md`)
+
+| Dates | Contenu |
+| --- | --- |
+| 21 au 27/10 | Étapes 1 à 15 |
+| 28/10 au 3/11 | Étapes 16 à 20 ; achat du domaine au début de la période |
+| ≈ 11/11 | Premiers envois du palier 2 (après 14 jours de préchauffage) |
+
+## Écarts volontaires avec le cahier des charges
+
+- `quota_jour` vaut 5 par défaut, et non 15 : c'est le rythme du palier 2 (cahier, sections 6 et 8).
+- `raison_ecart` est contrainte à la liste fermée du cahier (section 3, « Raisons d'écart »).
+- Les vues `v_entonnoir` et `v_ecarts` sont en `security_invoker` et retirées à `anon` et `authenticated`.
+  Sans ça, une vue créée par `postgres` dans Supabase contourne le RLS et serait lisible par l'API publique.
+  Même chose pour `reserver_lot` : exécution retirée à `anon` et `authenticated`.
+- Fonctions avec `search_path` fixé (avertissement habituel du conseiller de sécurité de Supabase).
+- Pile locale sans Caddy : il n'arrive qu'au palier 3, sur le VPS (cahier, section 2).
+
+## Credentials n8n attendus par les workflows
+
+Les workflows exportés relient leurs credentials par nom. Il faut les créer dans n8n avec exactement ces noms :
+
+| Nom | Type n8n | Contenu |
+| --- | --- | --- |
+| `Supabase` | Postgres | Chaîne du pooler Supabase en mode session (port 5432), utilisateur `postgres`, SSL activé |
+| `Telegram` | Telegram API | Jeton du bot donné par BotFather |
+| `Dropcontact` | Header Auth | Nom `X-Access-Token`, valeur : la clé API Dropcontact |
+
+`TELEGRAM_CHAT_ID` se renseigne dans `.env`, puis `docker compose up -d` pour le prendre en compte.
+
+## Changements du schéma
+
+`supabase/schema.sql` peut être rejoué sans erreur. Après chaque modification, on le recolle en entier dans l'éditeur
+SQL de Supabase. Le 21/10, la fonction `echec_prospect` (utilisée par WF-98) a été ajoutée après le premier passage.
+
+## Ce qu'on a appris de n8n 2.44 (21/10)
+
+- Un workflow d'erreur doit être **publié**, sinon le worker refuse de l'exécuter
+  (« Workflow … is not active and cannot be executed »). Même chose pour un sous-workflow comme WF-98.
+- Les exécutions manuelles et celles lancées par `n8n execute` n'appellent pas le workflow d'erreur.
+  Pour tester WF-99, il faut une exécution de production (webhook ou planification).
+- `n8n publish:workflow` et `unpublish:workflow` remplacent `update:workflow --active`. Après publication en ligne de
+  commande, il faut redémarrer n8n.
+- `WEBHOOK_URL` est remplacé par `N8N_WEBHOOK_URL`.
+- Le bac à sable des nœuds Code n'expose pas l'objet `URL` (essai du 21/10 : les 5 fiches de Meaux, qui ont un site,
+  sont toutes sorties « sans site », l'erreur étant avalée par un try/catch). Les tests du code des nœuds tournent donc
+  avec `URL` et `URLSearchParams` retirés.
+- Import : `scripts/importer_workflows.py` ajoute à la volée l'id du workflow existant, des credentials (par nom et type)
+  et du workflow d'erreur (par nom). Un import dépublie le workflow : le script republie ce qui l'était, publie les
+  nouveaux avec `--publier`, puis redémarre n8n.
+
+Essais du 25/10 sur WF-03 et WF-04 (copies à données fictives, lancées par `n8n execute`) :
+- Sortie d'erreur d'un nœud HTTP : l'item garde le json d'entrée et reçoit une clé `error`
+  (`message`, `name`, `stack`, `status`). En « regular output », l'item ne contient que `{ error: … }`.
+  Le `message` d'un refus HTTP recopie le corps de la réponse (« 401 - "{…}" »).
+- Une erreur levée dans un nœud Code arrive en sortie d'erreur avec le texte suivi de « [line N] ».
+- Split Out sur une liste d'objets rend un item par objet, avec ses champs à la racine.
+- IF v2.2, opération `exists` : un champ absent part bien sur la branche « faux ».
+- Un Wait de moins de 65 secondes s'exécute dans le même processus, y compris avec `n8n execute`.
+
+## Limites connues de la pile locale
+
+- n8n signale que Postgres 16 n'a plus qu'un support de compatibilité et recommande Postgres 17. Passer la base interne
+  à 17 demande un export puis une restauration (volume incompatible). À faire avant que la base contienne des
+  exécutions utiles.
+- Le task runner interne est déprécié au profit d'un lanceur externe. Sans effet en local ; à revoir au palier 3 (VPS).
+- Le certificat de Supabase se télécharge dans `certs/supabase-ca.crt` (hors dépôt) : Project Settings > Database >
+  SSL Configuration.
+
+## Choix de WF-01 (21/10)
+
+- Formulaire : une commune et un nombre de fiches, plafonné à 100 par appel pour protéger le crédit Apify.
+- Apify : acteur `compass~crawler-google-places`, appel synchrone (`run-sync-get-dataset-items`, 5 minutes au plus),
+  credential `Apify` de type Header Auth (`Authorization: Bearer <jeton>`).
+- Les pages Facebook, LinkedIn, Pages Jaunes, Google Sites et équivalents comptent comme « sans site » : pas de mentions
+  légales à lire pour WF-02, et un domaine partagé entre cabinets bloquerait l'unicité.
+- Une fiche sans site est gardée en `ecarte` / `sans_site`, avec le domaine fictif `sans-site.<place_id>` (la colonne
+  `domaine` est obligatoire et unique). Un établissement fermé définitivement est écarté en `entreprise_fermee`.
+- L'appel Apify n'envoie pas son erreur à WF-98 : il ne concerne aucun prospect. Une panne remonte à WF-99.
+- Limite connue : un site hébergé sous un sous-chemin (par exemple `x.wixsite.com/cabinet`) est réduit à son hôte.
+- Google Maps ne rend pas toujours les mêmes résultats pour une même recherche limitée à N fiches : une relance
+  peut ajouter des cabinets nouveaux sans qu'il y ait doublon (constaté le 21/10).
+
+## Choix de WF-02 (21/10)
+
+- Firecrawl API v2 : `map` avec `search: "mentions legales"`, puis `scrape` en Markdown avec `onlyMainContent: false`
+  (le SIREN est souvent dans le pied de page). Un appel toutes les 6,5 secondes : l'offre gratuite limite le débit.
+- SIREN : cherché dans les 80 caractères qui suivent SIREN, SIRET, RCS ou TVA ; 9 chiffres (SIREN), 14 (SIRET, on garde
+  les 9 premiers) ou 11 après TVA (clé puis SIREN) ; retenu seulement si la clé de Luhn est bonne. Un nombre sans mot
+  clé n'est jamais pris, pour ne pas confondre avec un téléphone ou un capital.
+- Plan B sans SIREN : recherche par nom (sans l'accroche Google, « Cabinet X - Expert-comptable à Meaux » donne
+  « Cabinet X ») et code postal ; retenu seulement si le résultat est unique.
+- Écart avec le cahier : raison `doublon_siren`. Deux sites d'un même SIREN ne donnent qu'un prospect (indicateur
+  « Entreprise contactée deux fois : 0 »). La contrainte de `raison_ecart` est recréée à chaque passage du schéma pour
+  atteindre aussi la base Supabase existante.
+- Les erreurs HTTP de Firecrawl et de l'API Recherche d'entreprises partent vers WF-98, avec l'id du prospect. WF-98 est
+  désigné par son nom dans le dépôt ; le script d'import met l'id local.
+- Déclencheur : Execute Workflow Trigger (`campagne_id`, `lot`), pour WF-00 plus tard. D'ici là, lancement à la main :
+  `docker compose exec n8n n8n execute --id <id de WF-02>`.
+- Corrections après le premier essai (21/10) : plan du site demandé sans le paramètre `search` (il réduisait la liste à
+  un seul lien) ; à défaut de page légale, lecture de l'accueil du domaine et non de la page d'atterrissage Google ;
+  SIREN cherché aussi avant le mot RCS (« n°… – RCS Meaux »).
+- Seconde série de corrections (21/10, 30 cabinets) : une page en erreur serveur (5xx, « Site en maintenance » sur
+  quatre sites) part vers WF-98 pour être réessayée, au lieu d'écarter le cabinet ; une page refusée (4xx) passe au
+  plan B. Choix de la page sur des formes de pages légales (mentions légales, `/mentions`, legal notice, informations
+  légales, puis CGV, CGU, conditions générales) : les mots seuls attrapaient un article de blog et une page de services.
+- Un numéro affiché comme SIREN peut avoir une clé de Luhn fausse (faute de frappe du site, vu le 21/10) : il est refusé,
+  le plan B prend le relais.
+- Troisième série (21/10), après contrôle des 16 identifiés : 3 étaient faux (le SIRET de l'agence web qui a fait le
+  site ; un électricien et un gestionnaire de patrimoine remontés par Google Maps). Corrections : un mot clé précédé
+  de « réalisé », « hébergé », « conception », « agence web »… est ignoré ; l'entreprise retenue doit avoir un code NAF
+  69.20 (activités comptables), sinon `hors_cible` ; le plan B ne compte que les cabinets comptables ; « registre du
+  commerce et des sociétés » en toutes lettres est reconnu.
+- Nouvelles tentatives espacées : colonne `echec_at`, et `reserver_lot` attend n heures après n échecs. Avant, un site
+  en maintenance épuisait ses 3 tentatives en quelques minutes. Écart avec le cahier (qui ne prévoyait pas d'attente).
+- Repasse du 21/10 après ces corrections (20 cabinets remis en attente par Amad) : Roblette identifié avec son vrai
+  dirigeant, l'électricien écarté en `hors_cible`, 5 identifiés de plus, tous contrôlés en NAF 69.20Z. Le plan B a
+  rapproché welinkaccountants.fr d'Expertys SARL (même code postal, 75012) : nom commercial probable, à confirmer à la
+  main avant tout envoi.
+- Limite constatée : certaines pages légales chargées en JavaScript reviennent presque vides de Firecrawl (une page
+  de 116 caractères le 21/10). Le plan B prend alors le relais, s'il trouve un résultat unique.

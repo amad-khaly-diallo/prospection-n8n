@@ -1,0 +1,59 @@
+{
+  "name": "WF-99 Erreurs globales",
+  "nodes": [
+    {
+      "id": "5f0c2a1e-99a1-4c1e-9b1a-000000000991",
+      "name": "Erreur d'un workflow",
+      "type": "n8n-nodes-base.errorTrigger",
+      "typeVersion": 1,
+      "position": [0, 0],
+      "parameters": {}
+    },
+    {
+      "id": "5f0c2a1e-99a1-4c1e-9b1a-000000000992",
+      "name": "Journaliser l'erreur",
+      "type": "n8n-nodes-base.postgres",
+      "typeVersion": 2.6,
+      "position": [260, -100],
+      "parameters": {
+        "operation": "executeQuery",
+        "query": "insert into evenements (workflow, niveau, message, detail) values ($1, 'erreur', left($2, 2000), jsonb_build_object('noeud', $3, 'execution_id', $4, 'url', $5));",
+        "options": {
+          "queryReplacement": "={{ [ $json.workflow?.name ?? 'inconnu', $json.execution?.error?.message ?? $json.trigger?.error?.message ?? 'erreur sans message', $json.execution?.lastNodeExecuted ?? '', $json.execution?.id ?? '', $json.execution?.url ?? '' ] }}"
+        }
+      },
+      "credentials": {
+        "postgres": { "name": "Supabase" }
+      }
+    },
+    {
+      "id": "5f0c2a1e-99a1-4c1e-9b1a-000000000993",
+      "name": "Alerte Telegram",
+      "type": "n8n-nodes-base.telegram",
+      "typeVersion": 1.2,
+      "position": [260, 100],
+      "parameters": {
+        "chatId": "={{ $env.TELEGRAM_CHAT_ID }}",
+        "text": "=Échec n8n : {{ $json.workflow?.name ?? 'workflow inconnu' }}\nNœud : {{ $json.execution?.lastNodeExecuted ?? 'déclencheur' }}\nErreur : {{ ($json.execution?.error?.message ?? $json.trigger?.error?.message ?? 'sans message').slice(0, 500) }}\n{{ $json.execution?.url ?? '' }}",
+        "additionalFields": {
+          "appendAttribution": false
+        }
+      },
+      "credentials": {
+        "telegramApi": { "name": "Telegram" }
+      }
+    }
+  ],
+  "connections": {
+    "Erreur d'un workflow": {
+      "main": [[
+        { "node": "Journaliser l'erreur", "type": "main", "index": 0 },
+        { "node": "Alerte Telegram", "type": "main", "index": 0 }
+      ]]
+    }
+  },
+  "settings": {
+    "executionOrder": "v1"
+  },
+  "pinData": {}
+}

@@ -1,0 +1,772 @@
+{
+  "name": "WF-03 Email",
+  "nodes": [
+    {
+      "parameters": {
+        "workflowInputs": {
+          "values": [
+            {
+              "name": "campagne_id",
+              "type": "string"
+            },
+            {
+              "name": "lot",
+              "type": "number"
+            }
+          ]
+        }
+      },
+      "name": "Appel par l'orchestrateur",
+      "type": "n8n-nodes-base.executeWorkflowTrigger",
+      "typeVersion": 1.1,
+      "position": [
+        0,
+        300
+      ]
+    },
+    {
+      "parameters": {
+        "operation": "executeQuery",
+        "query": "select * from reserver_lot('identifie', $1);",
+        "options": {
+          "queryReplacement": "={{ [ Number($json.lot) || 10 ] }}"
+        }
+      },
+      "name": "Réserver un lot",
+      "type": "n8n-nodes-base.postgres",
+      "typeVersion": 2.6,
+      "position": [
+        220,
+        300
+      ],
+      "credentials": {
+        "postgres": {
+          "name": "Supabase"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "operation": "executeQuery",
+        "query": "select * from filtrer_desinscrits($1);",
+        "options": {
+          "queryReplacement": "={{ [ $('Réserver un lot').all().map((i) => i.json.id).filter(Boolean).join(',') ] }}"
+        }
+      },
+      "name": "Écarter les désinscrits",
+      "type": "n8n-nodes-base.postgres",
+      "typeVersion": 2.6,
+      "position": [
+        330,
+        300
+      ],
+      "credentials": {
+        "postgres": {
+          "name": "Supabase"
+        }
+      },
+      "executeOnce": true
+    },
+    {
+      "parameters": {
+        "jsCode": "// Un seul appel Dropcontact pour tout le lot (cahier, WF-03, étape 2).\n// Envoyés : prénom, nom, société, site et SIREN, rien d'autre (cahier, section 6, « Minimisation »).\n// L'id du prospect part dans custom_fields, que Dropcontact rend tel quel : il sert à relier les résultats.\nconst prospects = $input.all().map((item) => item.json).filter((p) => p.id);\nif (prospects.length === 0) return [];\n\n// Le nom Google Maps sans son accroche (« Cabinet X - Expert-comptable à Meaux »), comme dans WF-02.\nconst societe = (nom) => (nom || '').split(/\\s+[-–|]\\s+|,|\\(/)[0].trim();\n\nconst data = prospects.map((p) => ({\n  first_name: p.dirigeant_prenom,\n  last_name: p.dirigeant_nom,\n  company: societe(p.nom_entreprise),\n  website: p.site_url,\n  num_siren: p.siren,\n  custom_fields: { prospect_id: p.id },\n}));\n\n// Résultats en anglais : les qualifications documentées (nominative@pro). En français, Dropcontact rend\n// nominatif@pro (lot réel du 25/10).\nreturn [{ json: { corps: { data, siren: false, language: 'en' }, prospect_ids: prospects.map((p) => p.id) } }];"
+      },
+      "name": "Préparer la requête",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        440,
+        300
+      ]
+    },
+    {
+      "parameters": {
+        "method": "POST",
+        "url": "https://api.dropcontact.com/v1/enrich/all",
+        "authentication": "genericCredentialType",
+        "genericAuthType": "httpHeaderAuth",
+        "options": {
+          "timeout": 60000
+        },
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "={{ JSON.stringify($json.corps) }}"
+      },
+      "name": "Envoyer le lot (Dropcontact)",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        660,
+        300
+      ],
+      "retryOnFail": true,
+      "maxTries": 3,
+      "waitBetweenTries": 5000,
+      "onError": "continueErrorOutput",
+      "credentials": {
+        "httpHeaderAuth": {
+          "name": "Dropcontact"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "jsCode": "// L'API est asynchrone : elle rend un identifiant de requête (cahier, WF-03, étape 3).\nconst reponse = $input.first().json;\nif (reponse.success === true && reponse.request_id) {\n  return [{ json: { request_id: reponse.request_id, credits_left: reponse.credits_left } }];\n}\nconst credits = reponse.credits_left === 0 ? ' (crédits épuisés)' : '';\n// Jamais la réponse brute dans le message : sa clé credits_left fausserait « Classer l'échec ».\nthrow new Error(`demande Dropcontact refusée${credits} : ${reponse.reason || 'sans raison'}`.slice(0, 500));"
+      },
+      "name": "Lire la demande",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        880,
+        300
+      ],
+      "onError": "continueErrorOutput"
+    },
+    {
+      "parameters": {
+        "amount": 60,
+        "unit": "seconds"
+      },
+      "name": "Attendre 60 s",
+      "type": "n8n-nodes-base.wait",
+      "typeVersion": 1.1,
+      "position": [
+        1100,
+        300
+      ],
+      "webhookId": "4fa34839-27e8-5fc0-a0ce-0a073e7433b3"
+    },
+    {
+      "parameters": {
+        "method": "GET",
+        "url": "={{ 'https://api.dropcontact.com/v1/enrich/all/' + encodeURIComponent($('Lire la demande').first().json.request_id) }}",
+        "authentication": "genericCredentialType",
+        "genericAuthType": "httpHeaderAuth",
+        "options": {
+          "timeout": 60000
+        }
+      },
+      "name": "Lire le résultat (Dropcontact)",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        1320,
+        300
+      ],
+      "retryOnFail": true,
+      "maxTries": 3,
+      "waitBetweenTries": 5000,
+      "onError": "continueErrorOutput",
+      "credentials": {
+        "httpHeaderAuth": {
+          "name": "Dropcontact"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "jsCode": "// Lecture du résultat : pas prêt, on attend encore 60 s ; au bout de 5 lectures, échec (cahier, WF-03, étape 3).\nconst reponse = $input.first().json;\nif (reponse.success === true && Array.isArray(reponse.data)) {\n  return [{ json: { pret: true, credits_left: reponse.credits_left, data: reponse.data } }];\n}\n// Une erreur déclarée par l'API ne se règle pas en attendant : échec tout de suite.\nif (reponse.error === true) {\n  throw new Error(`lecture Dropcontact refusée : ${reponse.reason || 'sans raison'}`.slice(0, 500));\n}\n// Sans la raison de l'API : elle pourrait parler de crédits et fausser « Classer l'échec ».\nif ($runIndex >= 4) throw new Error('résultat Dropcontact non prêt après 5 lectures');\nreturn [{ json: { pret: false, raison: reponse.reason || null } }];"
+      },
+      "name": "Résultat prêt ?",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        1540,
+        300
+      ],
+      "onError": "continueErrorOutput"
+    },
+    {
+      "parameters": {
+        "conditions": {
+          "options": {
+            "caseSensitive": true,
+            "leftValue": "",
+            "typeValidation": "loose",
+            "version": 2
+          },
+          "conditions": [
+            {
+              "id": "33515ff0-546e-5320-bc8c-19728baac67b",
+              "leftValue": "={{ $json.pret }}",
+              "rightValue": "",
+              "operator": {
+                "type": "boolean",
+                "operation": "true",
+                "singleValue": true
+              }
+            }
+          ],
+          "combinator": "and"
+        },
+        "looseTypeValidation": true,
+        "options": {}
+      },
+      "name": "Prêt ?",
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2.2,
+      "position": [
+        1760,
+        300
+      ]
+    },
+    {
+      "parameters": {
+        "jsCode": "// Garde le premier email nominatif professionnel de chaque prospect (cahier, WF-03, étape 4).\n// Qualification Dropcontact : « <partie locale>@<domaine> », seul « nominative@pro » est retenu.\n// « nominatif@pro » aussi : c'est la forme rendue avec language fr (lot réel du 25/10).\nconst NOMINATIF_PRO = /^(nominative|nominatif)@pro$/;\nconst ids = $('Préparer la requête').first().json.prospect_ids;\nconst contacts = $input.first().json.data || [];\n// Solde à zéro : Dropcontact ne cherche plus, « aucun email » ne prouve rien. Le prospect est libéré, pas écarté.\nconst sansCredit = $input.first().json.credits_left === 0;\nconst FORME = /^[^@\\s]+@[^@\\s]+\\.[^@\\s]+$/;\n\nconst parId = {};\nfor (const contact of contacts) {\n  const id = contact.custom_fields && contact.custom_fields.prospect_id;\n  if (id && !(id in parId)) parId[id] = contact;\n}\n\nreturn ids.map((id) => {\n  const contact = parId[id];\n  // Dropcontact rend tous les contacts envoyés : un absent est une anomalie, réessayée par WF-98.\n  if (!contact) return { json: { prospect_id: id, echec: 'Dropcontact : prospect absent du résultat' } };\n  const emails = Array.isArray(contact.email) ? contact.email : [];\n  if (emails.length === 0 && sansCredit) return { json: { prospect_id: id, liberer: true } };\n  if (emails.length === 0) return { json: { prospect_id: id, email: null, raison_ecart: 'email_introuvable' } };\n  const retenu = emails.find((e) => e && NOMINATIF_PRO.test(String(e.qualification || '')) && FORME.test(String(e.email || '').trim()));\n  if (!retenu) return { json: { prospect_id: id, email: null, raison_ecart: 'email_non_nominatif' } };\n  return { json: { prospect_id: id, email: String(retenu.email).trim(), raison_ecart: null } };\n});"
+      },
+      "name": "Trier les emails",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        1980,
+        200
+      ]
+    },
+    {
+      "parameters": {
+        "conditions": {
+          "options": {
+            "caseSensitive": true,
+            "leftValue": "",
+            "typeValidation": "loose",
+            "version": 2
+          },
+          "conditions": [
+            {
+              "id": "aa9f5d63-113b-5ca2-8ab7-2fbe29def1a0",
+              "leftValue": "={{ $json.liberer }}",
+              "rightValue": "",
+              "operator": {
+                "type": "boolean",
+                "operation": "true",
+                "singleValue": true
+              }
+            }
+          ],
+          "combinator": "and"
+        },
+        "looseTypeValidation": true,
+        "options": {}
+      },
+      "name": "À libérer ?",
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2.2,
+      "position": [
+        2090,
+        200
+      ]
+    },
+    {
+      "parameters": {
+        "operation": "executeQuery",
+        "query": "select liberer_prospects($1, 'WF-03', $2) as liberes;",
+        "options": {
+          "queryReplacement": "={{ [ $('Trier les emails').all().filter((i) => i.json.liberer).map((i) => i.json.prospect_id).join(','), 'crédits Dropcontact épuisés pendant le lot : prospects sans email libérés' ] }}"
+        }
+      },
+      "name": "Libérer faute de crédit",
+      "type": "n8n-nodes-base.postgres",
+      "typeVersion": 2.6,
+      "position": [
+        2310,
+        0
+      ],
+      "credentials": {
+        "postgres": {
+          "name": "Supabase"
+        }
+      },
+      "executeOnce": true
+    },
+    {
+      "parameters": {
+        "conditions": {
+          "options": {
+            "caseSensitive": true,
+            "leftValue": "",
+            "typeValidation": "loose",
+            "version": 2
+          },
+          "conditions": [
+            {
+              "id": "9f642fb3-3aaa-5133-95c6-1d5cd121a821",
+              "leftValue": "={{ $json.echec }}",
+              "rightValue": "",
+              "operator": {
+                "type": "string",
+                "operation": "exists",
+                "singleValue": true
+              }
+            }
+          ],
+          "combinator": "and"
+        },
+        "looseTypeValidation": true,
+        "options": {}
+      },
+      "name": "Échec technique ?",
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2.2,
+      "position": [
+        2200,
+        200
+      ]
+    },
+    {
+      "parameters": {
+        "operation": "executeQuery",
+        "query": "select enregistrer_email($1::uuid, nullif($2, ''), nullif($3, '')) as statut;",
+        "options": {
+          "queryReplacement": "={{ [ $json.prospect_id, $json.email ?? '', $json.raison_ecart ?? '' ] }}",
+          "queryBatching": "independently"
+        }
+      },
+      "name": "Enregistrer l'email",
+      "type": "n8n-nodes-base.postgres",
+      "typeVersion": 2.6,
+      "position": [
+        2420,
+        100
+      ],
+      "credentials": {
+        "postgres": {
+          "name": "Supabase"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "jsCode": "// Compte le résultat du lot et garde le solde de crédits (cahier, section 7, « Observabilité »).\n// Sous 5 crédits, l'événement est une alerte : les 50 crédits offerts arrivent à leur fin.\nconst compte = { emails_ok: 0, ecartes: 0, inchanges: 0 };\nfor (const item of $input.all()) {\n  if (item.json.statut === 'email_ok') compte.emails_ok++;\n  else if (item.json.statut === 'ecarte') compte.ecartes++;\n  else compte.inchanges++;\n}\nconst credits = $('Résultat prêt ?').first().json.credits_left;\nconst niveau = typeof credits === 'number' && credits < 5 ? 'alerte' : 'info';\nreturn [{ json: { ...compte, credits_left: credits ?? null, niveau } }];"
+      },
+      "name": "Bilan du lot",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        2640,
+        100
+      ]
+    },
+    {
+      "parameters": {
+        "operation": "executeQuery",
+        "query": "insert into evenements (workflow, niveau, message, detail) values ('WF-03', $5, 'lot enrichi', jsonb_build_object('emails_ok', $1::int, 'ecartes', $2::int, 'inchanges', $3::int, 'credits_left', nullif($4, '')::int));",
+        "options": {
+          "queryReplacement": "={{ [ $json.emails_ok, $json.ecartes, $json.inchanges, String($json.credits_left ?? ''), $json.niveau ] }}"
+        }
+      },
+      "name": "Journaliser le bilan",
+      "type": "n8n-nodes-base.postgres",
+      "typeVersion": 2.6,
+      "position": [
+        2860,
+        100
+      ],
+      "credentials": {
+        "postgres": {
+          "name": "Supabase"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "jsCode": "// Un échec d'appel concerne tout le lot. Crédits épuisés : on s'arrête sans pénaliser les prospects\n// (cahier, WF-03 : « WF-03 s'arrête et l'écrit dans evenements »). Sinon, un échec par prospect vers WF-98.\n// Un 403 seul (compte bloqué, accès refusé) compte comme un échec : il faut un mot sur les crédits ou le quota.\n// À VÉRIFIER au premier essai réel : le texte exact d'un refus faute de crédit.\nconst erreur = $input.first().json.error;\nconst texte = typeof erreur === 'string' ? erreur\n  : [erreur && erreur.httpCode, erreur && erreur.message, erreur && erreur.description].filter(Boolean).join(' ');\nconst message = `Dropcontact : ${texte || JSON.stringify(erreur)}`.slice(0, 500);\nreturn [{\n  json: {\n    // La clé credits_left, présente dans un corps de réponse recopié, ne compte pas.\n    credits_epuises: /cr[ée]dit|quota/i.test(texte.replace(/credits_left/gi, '')),\n    message,\n    prospect_ids: $('Préparer la requête').first().json.prospect_ids,\n  },\n}];"
+      },
+      "name": "Classer l'échec",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        1760,
+        600
+      ]
+    },
+    {
+      "parameters": {
+        "conditions": {
+          "options": {
+            "caseSensitive": true,
+            "leftValue": "",
+            "typeValidation": "loose",
+            "version": 2
+          },
+          "conditions": [
+            {
+              "id": "b6b479b5-767a-5343-824e-73d93ae7d639",
+              "leftValue": "={{ $json.credits_epuises }}",
+              "rightValue": "",
+              "operator": {
+                "type": "boolean",
+                "operation": "true",
+                "singleValue": true
+              }
+            }
+          ],
+          "combinator": "and"
+        },
+        "looseTypeValidation": true,
+        "options": {}
+      },
+      "name": "Crédits épuisés ?",
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2.2,
+      "position": [
+        1980,
+        600
+      ]
+    },
+    {
+      "parameters": {
+        "operation": "executeQuery",
+        "query": "select liberer_prospects($1, 'WF-03', $2) as liberes;",
+        "options": {
+          "queryReplacement": "={{ [ $json.prospect_ids.join(','), 'crédits Dropcontact épuisés, WF-03 arrêté. ' + $json.message ] }}"
+        }
+      },
+      "name": "Libérer le lot",
+      "type": "n8n-nodes-base.postgres",
+      "typeVersion": 2.6,
+      "position": [
+        2200,
+        700
+      ],
+      "credentials": {
+        "postgres": {
+          "name": "Supabase"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "jsCode": "// Un appel à WF-98 par prospect du lot : tentative + 1, nouvel essai plus tard.\nconst { message, prospect_ids } = $input.first().json;\nreturn prospect_ids.map((id) => ({ json: { prospect_id: id, echec: message } }));"
+      },
+      "name": "Un échec par prospect",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        2200,
+        500
+      ]
+    },
+    {
+      "parameters": {
+        "source": "database",
+        "mode": "each",
+        "workflowId": {
+          "__rl": true,
+          "mode": "id",
+          "value": "WF-98 Échec prospect"
+        },
+        "workflowInputs": {
+          "mappingMode": "defineBelow",
+          "value": {
+            "prospect_id": "={{ $json.prospect_id }}",
+            "workflow": "WF-03",
+            "message": "={{ String($json.echec).slice(0, 500) }}"
+          },
+          "matchingColumns": [],
+          "schema": [
+            {
+              "id": "prospect_id",
+              "displayName": "prospect_id",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "canBeUsedToMatch": true,
+              "type": "string"
+            },
+            {
+              "id": "workflow",
+              "displayName": "workflow",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "canBeUsedToMatch": true,
+              "type": "string"
+            },
+            {
+              "id": "message",
+              "displayName": "message",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "canBeUsedToMatch": true,
+              "type": "string"
+            }
+          ],
+          "attemptToConvertTypes": false,
+          "convertFieldsToString": true
+        },
+        "options": {
+          "waitForSubWorkflow": true
+        }
+      },
+      "name": "Signaler l'échec (WF-98)",
+      "type": "n8n-nodes-base.executeWorkflow",
+      "typeVersion": 1.2,
+      "position": [
+        2600,
+        500
+      ]
+    }
+  ],
+  "connections": {
+    "Appel par l'orchestrateur": {
+      "main": [
+        [
+          {
+            "node": "Réserver un lot",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Réserver un lot": {
+      "main": [
+        [
+          {
+            "node": "Écarter les désinscrits",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Écarter les désinscrits": {
+      "main": [
+        [
+          {
+            "node": "Préparer la requête",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Préparer la requête": {
+      "main": [
+        [
+          {
+            "node": "Envoyer le lot (Dropcontact)",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Envoyer le lot (Dropcontact)": {
+      "main": [
+        [
+          {
+            "node": "Lire la demande",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Classer l'échec",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Lire la demande": {
+      "main": [
+        [
+          {
+            "node": "Attendre 60 s",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Classer l'échec",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Attendre 60 s": {
+      "main": [
+        [
+          {
+            "node": "Lire le résultat (Dropcontact)",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Lire le résultat (Dropcontact)": {
+      "main": [
+        [
+          {
+            "node": "Résultat prêt ?",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Classer l'échec",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Résultat prêt ?": {
+      "main": [
+        [
+          {
+            "node": "Prêt ?",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Classer l'échec",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Prêt ?": {
+      "main": [
+        [
+          {
+            "node": "Trier les emails",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Attendre 60 s",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Trier les emails": {
+      "main": [
+        [
+          {
+            "node": "À libérer ?",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "À libérer ?": {
+      "main": [
+        [
+          {
+            "node": "Libérer faute de crédit",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Échec technique ?",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Échec technique ?": {
+      "main": [
+        [
+          {
+            "node": "Signaler l'échec (WF-98)",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Enregistrer l'email",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Enregistrer l'email": {
+      "main": [
+        [
+          {
+            "node": "Bilan du lot",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Bilan du lot": {
+      "main": [
+        [
+          {
+            "node": "Journaliser le bilan",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Classer l'échec": {
+      "main": [
+        [
+          {
+            "node": "Crédits épuisés ?",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Crédits épuisés ?": {
+      "main": [
+        [
+          {
+            "node": "Libérer le lot",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Un échec par prospect",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Un échec par prospect": {
+      "main": [
+        [
+          {
+            "node": "Signaler l'échec (WF-98)",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    }
+  },
+  "settings": {
+    "executionOrder": "v1",
+    "errorWorkflow": "WF-99 Erreurs globales"
+  },
+  "pinData": {}
+}
