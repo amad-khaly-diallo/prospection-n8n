@@ -19,6 +19,9 @@ x-n8n: &n8n
     GENERIC_TIMEZONE: Europe/Paris
     TZ: Europe/Paris
     N8N_DIAGNOSTICS_ENABLED: "false"
+    # L'historique des exécutions garde les réponses de Dropcontact et de Claude : purgé après 7 jours (minimisation).
+    EXECUTIONS_DATA_PRUNE: "true"
+    EXECUTIONS_DATA_MAX_AGE: "168"
     N8N_PERSONALIZATION_ENABLED: "false"
     N8N_WEBHOOK_URL: ${WEBHOOK_URL:-http://localhost:5678/}   # WEBHOOK_URL est déprécié depuis n8n 2
     # Les workflows lisent seulement TELEGRAM_CHAT_ID dans l'environnement (alertes de WF-99, validation de WF-07).

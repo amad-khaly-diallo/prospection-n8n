@@ -25,5 +25,11 @@ def test_tunnel_seulement_sur_demande():
     assert re.search(r"image: cloudflare/cloudflared:\d{4}\.\d+\.\d+", tunnel)  # version figée
 
 
+def test_historique_des_executions_purge_apres_7_jours():
+    """L'historique de n8n garde les réponses de Dropcontact et de Claude : minimisation (cahier, section 6)."""
+    assert 'EXECUTIONS_DATA_PRUNE: "true"' in COMPOSE
+    assert 'EXECUTIONS_DATA_MAX_AGE: "168"' in COMPOSE
+
+
 def test_aucun_jeton_en_clair():
     assert not re.search(r"eyJ[A-Za-z0-9_-]{20,}", COMPOSE)
