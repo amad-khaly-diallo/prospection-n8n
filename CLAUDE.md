@@ -45,5 +45,5 @@ docker compose down
 
 - Relire les commits de Claude et pousser.
 - Créer ses comptes (Telegram, Apify, Firecrawl, Dropcontact, Console Claude) et saisir les clés dans `.env` ou dans n8n.
-- Appliquer le schéma sur son projet Supabase, sauf s'il le confie explicitement à Claude.
+- Rien pour le schéma Supabase : depuis le 27/10/2026, Amad confie à Claude son application sur le projet.
 - Tout achat (domaine, boîte mail, crédit API), tout envoi réel, tout message à un tiers.
