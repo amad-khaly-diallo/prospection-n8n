@@ -1,0 +1,150 @@
+{
+  "name": "WF-07b Validation d'un brouillon",
+  "nodes": [
+    {
+      "id": "a581f4cb-8dee-5ac4-a039-2f40ed5abc7f",
+      "name": "Demande de validation",
+      "type": "n8n-nodes-base.executeWorkflowTrigger",
+      "typeVersion": 1.1,
+      "position": [
+        0,
+        300
+      ],
+      "parameters": {
+        "workflowInputs": {
+          "values": [
+            {
+              "name": "message_id",
+              "type": "string"
+            },
+            {
+              "name": "prospect_id",
+              "type": "string"
+            },
+            {
+              "name": "texte",
+              "type": "string"
+            }
+          ]
+        }
+      }
+    },
+    {
+      "id": "dd5a2ab5-d0d3-52e0-8f38-58a899d2dd8e",
+      "name": "Envoyer et attendre (Telegram)",
+      "type": "n8n-nodes-base.telegram",
+      "typeVersion": 1.2,
+      "position": [
+        220,
+        300
+      ],
+      "webhookId": "d4d40dcb-731d-5ef5-a434-e9190a906872",
+      "onError": "continueRegularOutput",
+      "credentials": {
+        "telegramApi": {
+          "name": "Telegram"
+        }
+      },
+      "parameters": {
+        "operation": "sendAndWait",
+        "chatId": "={{ $env.TELEGRAM_CHAT_ID }}",
+        "message": "={{ $json.texte }}",
+        "approvalOptions": {
+          "values": {
+            "approvalType": "double",
+            "approveLabel": "Valider",
+            "disapproveLabel": "Rejeter"
+          }
+        },
+        "chatApproval": true,
+        "approverIds": "={{ $env.TELEGRAM_CHAT_ID }}",
+        "options": {
+          "limitWaitTime": {
+            "values": {
+              "limitType": "afterTimeInterval",
+              "resumeAmount": 48,
+              "resumeUnit": "hours"
+            }
+          },
+          "appendAttribution": false
+        }
+      }
+    },
+    {
+      "id": "87de9568-540a-577e-99dc-884f03f72123",
+      "name": "Lire la décision",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        440,
+        300
+      ],
+      "parameters": {
+        "mode": "runOnceForEachItem",
+        "jsCode": "// Décision lue après la reprise de l'attente (cahier, WF-07, étapes 4 et 5).\n// Clic : { data: { approved } }. Délai de 48 h dépassé : n8n reprend avec l'élément d'entrée, sans data.\n// Erreur d'envoi (nœud en « continuer ») : { error }. Jamais le texte du message dans le détail.\nconst ctx = $('Demande de validation').first().json;\nconst r = $json || {};\nlet decision = 'expire';\nlet detail = '';\nif (r.error) {\n  decision = 'echec';\n  detail = `Telegram : ${typeof r.error === 'string' ? r.error : (r.error.message || 'erreur sans message')}`.slice(0, 500);\n} else if (r.data && r.data.approved === true) {\n  decision = 'valide';\n} else if (r.data && r.data.approved === false) {\n  decision = 'rejete';\n}\nreturn { json: { message_id: ctx.message_id, decision, detail } };"
+      }
+    },
+    {
+      "id": "1e99ea60-7c08-5d5c-bdf3-fe0e36673061",
+      "name": "Enregistrer la décision",
+      "type": "n8n-nodes-base.postgres",
+      "typeVersion": 2.6,
+      "position": [
+        660,
+        300
+      ],
+      "parameters": {
+        "operation": "executeQuery",
+        "query": "select enregistrer_decision($1::uuid, $2, nullif($3, '')) as statut;",
+        "options": {
+          "queryReplacement": "={{ [ $json.message_id, $json.decision, $json.detail ?? '' ] }}"
+        }
+      },
+      "credentials": {
+        "postgres": {
+          "name": "Supabase"
+        }
+      }
+    }
+  ],
+  "connections": {
+    "Demande de validation": {
+      "main": [
+        [
+          {
+            "node": "Envoyer et attendre (Telegram)",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Envoyer et attendre (Telegram)": {
+      "main": [
+        [
+          {
+            "node": "Lire la décision",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Lire la décision": {
+      "main": [
+        [
+          {
+            "node": "Enregistrer la décision",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    }
+  },
+  "settings": {
+    "executionOrder": "v1",
+    "errorWorkflow": "WF-99 Erreurs globales"
+  },
+  "pinData": {}
+}

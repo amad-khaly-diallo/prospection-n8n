@@ -1,0 +1,255 @@
+{
+  "name": "WF-07 Validation",
+  "nodes": [
+    {
+      "id": "b49f5852-0609-5f66-b420-4df79ee551a2",
+      "name": "Toutes les heures en semaine",
+      "type": "n8n-nodes-base.scheduleTrigger",
+      "typeVersion": 1.2,
+      "position": [
+        0,
+        120
+      ],
+      "parameters": {
+        "rule": {
+          "interval": [
+            {
+              "field": "cronExpression",
+              "expression": "0 9-19 * * 1-5"
+            }
+          ]
+        }
+      }
+    },
+    {
+      "id": "23d4e6f0-df7e-53c4-af4c-d5b5bb9cde27",
+      "name": "Appel par l'orchestrateur",
+      "type": "n8n-nodes-base.executeWorkflowTrigger",
+      "typeVersion": 1.1,
+      "position": [
+        0,
+        300
+      ],
+      "parameters": {
+        "workflowInputs": {
+          "values": [
+            {
+              "name": "campagne_id",
+              "type": "string"
+            },
+            {
+              "name": "lot",
+              "type": "number"
+            }
+          ]
+        }
+      }
+    },
+    {
+      "id": "918e775b-533f-5b46-9b8d-73d1039b50de",
+      "name": "Réserver les brouillons",
+      "type": "n8n-nodes-base.postgres",
+      "typeVersion": 2.6,
+      "position": [
+        220,
+        300
+      ],
+      "parameters": {
+        "operation": "executeQuery",
+        "query": "select * from reserver_validation($1);",
+        "options": {
+          "queryReplacement": "={{ [ Number($json.lot) || 10 ] }}"
+        }
+      },
+      "credentials": {
+        "postgres": {
+          "name": "Supabase"
+        }
+      }
+    },
+    {
+      "id": "974814a1-ba70-5323-9054-376deddf041b",
+      "name": "Préparer le message",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        440,
+        300
+      ],
+      "parameters": {
+        "mode": "runOnceForEachItem",
+        "jsCode": "// Texte du message Telegram pour un brouillon (cahier, WF-07, étape 2) : cabinet, site, citation, objet, corps.\n// Le corps est montré pied compris : Amad valide exactement ce qui partira. Pas d'email (minimisation).\n// Le nœud Telegram envoie en Markdown : _ * ` [ du contenu sont échappés, sinon l'envoi échoue.\nconst LIMITE = 3800; // Telegram refuse au-delà de 4 096 caractères\nconst md = (s) => String(s ?? '').replace(/([_*`\\[])/g, '\\\\$1');\nconst p = $json;\nconst lignes = [`Brouillon à valider : ${md(p.nom_entreprise)}`];\nconst lieu = [p.ville, p.site_url].filter(Boolean).map(md).join(' · ');\nif (lieu) lignes.push(lieu);\nconst destinataire = [p.dirigeant_prenom, p.dirigeant_nom].filter(Boolean).join(' ');\nif (destinataire) lignes.push(`À : ${md(destinataire)}`);\nif (p.citation) lignes.push('', `Citation du site : « ${md(p.citation)} »`);\nlignes.push('', `Objet : ${md(p.objet)}`, '', '');\nconst entete = lignes.join('\\n');\nconst FIN = '\\n… (texte tronqué)';\nlet corps = md(p.corps);\nif (entete.length + corps.length > LIMITE) {\n  // Coupe sans laisser une barre d'échappement orpheline en fin de texte.\n  corps = corps.slice(0, LIMITE - entete.length - FIN.length).replace(/\\\\+$/, '') + FIN;\n}\nreturn { json: { message_id: p.message_id, prospect_id: p.prospect_id, texte: entete + corps } };"
+      }
+    },
+    {
+      "id": "34844fcd-0262-5276-8521-bc505c112451",
+      "name": "Demander la validation (WF-07b)",
+      "type": "n8n-nodes-base.executeWorkflow",
+      "typeVersion": 1.2,
+      "position": [
+        660,
+        300
+      ],
+      "parameters": {
+        "source": "database",
+        "mode": "each",
+        "workflowId": {
+          "__rl": true,
+          "mode": "id",
+          "value": "WF-07b Validation d'un brouillon"
+        },
+        "workflowInputs": {
+          "mappingMode": "defineBelow",
+          "value": {
+            "message_id": "={{ $json.message_id }}",
+            "prospect_id": "={{ $json.prospect_id }}",
+            "texte": "={{ $json.texte }}"
+          },
+          "matchingColumns": [],
+          "schema": [
+            {
+              "id": "message_id",
+              "displayName": "message_id",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "canBeUsedToMatch": true,
+              "type": "string"
+            },
+            {
+              "id": "prospect_id",
+              "displayName": "prospect_id",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "canBeUsedToMatch": true,
+              "type": "string"
+            },
+            {
+              "id": "texte",
+              "displayName": "texte",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "canBeUsedToMatch": true,
+              "type": "string"
+            }
+          ],
+          "attemptToConvertTypes": false,
+          "convertFieldsToString": true
+        },
+        "options": {
+          "waitForSubWorkflow": false
+        }
+      }
+    },
+    {
+      "id": "e993a9bf-a569-5eaf-ad34-f4fbac9769b6",
+      "name": "Bilan du lot",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        880,
+        300
+      ],
+      "parameters": {
+        "jsCode": "// Nombre de brouillons proposés sur Telegram par ce passage.\nreturn [{ json: { proposes: $input.all().length } }];"
+      }
+    },
+    {
+      "id": "bd933a34-d713-5006-939d-9b1680d1de65",
+      "name": "Journaliser le bilan",
+      "type": "n8n-nodes-base.postgres",
+      "typeVersion": 2.6,
+      "position": [
+        1100,
+        300
+      ],
+      "parameters": {
+        "operation": "executeQuery",
+        "query": "insert into evenements (workflow, niveau, message, detail) values ('WF-07', 'info', 'brouillons proposés sur Telegram', jsonb_build_object('proposes', $1::int));",
+        "options": {
+          "queryReplacement": "={{ [ $json.proposes ] }}"
+        }
+      },
+      "credentials": {
+        "postgres": {
+          "name": "Supabase"
+        }
+      }
+    }
+  ],
+  "connections": {
+    "Appel par l'orchestrateur": {
+      "main": [
+        [
+          {
+            "node": "Réserver les brouillons",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Réserver les brouillons": {
+      "main": [
+        [
+          {
+            "node": "Préparer le message",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Préparer le message": {
+      "main": [
+        [
+          {
+            "node": "Demander la validation (WF-07b)",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Demander la validation (WF-07b)": {
+      "main": [
+        [
+          {
+            "node": "Bilan du lot",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Bilan du lot": {
+      "main": [
+        [
+          {
+            "node": "Journaliser le bilan",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Toutes les heures en semaine": {
+      "main": [
+        [
+          {
+            "node": "Réserver les brouillons",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    }
+  },
+  "settings": {
+    "executionOrder": "v1",
+    "errorWorkflow": "WF-99 Erreurs globales"
+  },
+  "pinData": {}
+}

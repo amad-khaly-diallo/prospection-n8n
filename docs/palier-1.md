@@ -58,7 +58,25 @@ et la démo Factur-X de deux minutes prête. Dépense du palier : moins de 10 �
   2. `alter role interface_lecture with login password '…';` dans l'éditeur SQL ;
   3. ajoute `INTERFACE_DATABASE_URL=postgresql://interface_lecture.<ref>:<mot de passe>@<hôte du pooler>:5432/postgres`
      à `.env`, puis `docker compose up -d interface`.
-- Copies inactives à supprimer dans n8n : `WF-05 essai fictif`, `WF-05 essai injection`, `WF-06 essai fictif`.
+- **WF-07 Validation** écrit le 27/10 (plan `docs/plans/2026-10-27-wf07-validation.md`) : WF-07 (planifié toutes les
+  heures de 9 h à 19 h en semaine) propose au plus 10 brouillons, un sous-workflow WF-07b par brouillon envoie le
+  message Telegram « Valider / Rejeter » et attend 48 h. `reserver_validation` et `enregistrer_decision` dans le
+  schéma, 779 tests passés, importés, **non publiés**. Essai fictif par n8n : texte et échappement justes, chemin
+  d'erreur juste, mais **Telegram refuse les boutons vers localhost** : il faut le tunnel (étape 18), prêt dans
+  `docker-compose.yml` (profil `tunnel`), marche à suivre dans `docs/plans/2026-10-27-tunnel.md`. Leçon : WF-07 ne se
+  lance pas par `n8n execute` (la ligne de commande s'arrête avant les sous-workflows).
+  Pour l'activer, Amad : recolle `supabase/schema.sql` ; crée le tunnel (compte Cloudflare, DNS du domaine chez
+  Cloudflare) ; puis Claude publie WF-07b et WF-07.
+- **Pied de mail et RGPD** : recherche du 27/10 dans `docs/juridique/2026-10-27-information-rgpd-premier-email.md`
+  (sources CNIL, Légifrance, RGPD). Le pied actuel ne suffit pas : l'email vient de Dropcontact et non de « sources
+  publiques » (article 14.2 f, page CNIL du 16/10/2026 sur les adresses reconstituées, sanction KASPR). Pied corrigé
+  proposé, avec renvoi vers une page d'information sur le site d'Amad. À trancher par Amad avant le premier envoi
+  réel (palier 2) : lien dans le premier email ou non (le cahier dit « sans lien »), contenu de la page (identité,
+  SIREN, rôle de Dropcontact, transferts éventuels hors UE). `redaction_v2` intégrera le pied retenu.
+- Roissy-en-Brie (27/10) : la fiche retenue a un dirigeant personne morale, écartée par WF-02 ; deux fiches de la
+  zone aux sites cassés (certificat, connexion) écartées après 3 échecs. Toujours 18 cabinets analysés.
+- Copies inactives à supprimer dans n8n : `WF-05 essai fictif`, `WF-05 essai injection`, `WF-06 essai fictif`,
+  `WF-07 essai fictif`, `WF-07b essai fictif`.
 - Crédits : Dropcontact environ 28 sur 50 (à vérifier sur le compte) ; Firecrawl environ 27 sur 1 000 ce mois-ci.
 - Domaines : `amaddiallo.fr` acheté, boîte `khaly@amaddiallo.fr` (SPF, DKIM, DMARC à PASS), préchauffage manuel
   depuis le 25/10, premier envoi réel au plus tôt le 8/11. `khaly@amaddiallo.dev` en redirection.

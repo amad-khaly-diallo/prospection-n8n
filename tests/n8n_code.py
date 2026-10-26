@@ -2,7 +2,7 @@
 
 Le bac à sable n'expose pas URL ni URLSearchParams (constaté le 21/10) : on les retire.
 Mode « une fois pour tous » : $input.all() et $('nœud').first() / .all().
-Mode « une fois par item » : $json et $('nœud').item, l'item apparié du nœud cité.
+Mode « une fois par item » : $json et $('nœud').item, l'item apparié du nœud cité (ou .first()).
 $runIndex : numéro du passage du nœud dans une boucle (0 au premier).
 """
 import json
@@ -33,7 +33,7 @@ def executer_par_item(code, item, refs=None, run_index=0):
         + f"const $json = {json.dumps(item)};\n"
         + f"const $runIndex = {int(run_index)};\n"
         + f"const refs = {json.dumps(refs or {})};\n"
-        + "const $ = (nom) => ({ item: { json: refs[nom] } });\n"
+        + "const $ = (nom) => ({ item: { json: refs[nom] }, first: () => ({ json: refs[nom] }) });\n"
         + f"const sortie = (function () {{\n{code}\n}})();\n"
         + "console.log(JSON.stringify(sortie && sortie.json !== undefined ? sortie.json : sortie));\n"
     )

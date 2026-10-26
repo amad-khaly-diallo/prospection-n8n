@@ -391,6 +391,80 @@ begin
   return v_statut;
 end $$;
 
+-- brouillons à proposer sur Telegram, appelé par WF-07 (ajout du 27/10, plan docs/plans/2026-10-27-wf07-validation.md).
+-- Messages en attente d'un prospect « brouillon » (moins de 3 échecs), jamais proposés ou proposés il y a plus de
+-- 50 heures sans décision (attente perdue). notifie_at est écrit ici, avant l'envoi. Pas d'email : inutile pour décider.
+create or replace function reserver_validation(p_limite int)
+returns table (message_id uuid, prospect_id uuid, objet text, corps text, nom_entreprise text, ville text,
+               site_url text, dirigeant_prenom text, dirigeant_nom text, citation text)
+language sql set search_path = public as $$
+  with choisis as (
+    select m.id
+    from messages m
+    join prospects p on p.id = m.prospect_id
+    where m.decision = 'en_attente' and p.statut = 'brouillon' and p.tentatives < 3
+      and (m.notifie_at is null or m.notifie_at < now() - interval '50 hours')
+    order by p.updated_at, m.id
+    limit p_limite
+    for update of m skip locked
+  ), notifies as (
+    update messages m set notifie_at = now() from choisis c where m.id = c.id
+    returning m.id, m.prospect_id, m.objet, m.corps
+  )
+  select n.id, n.prospect_id, n.objet, n.corps, p.nom_entreprise, p.ville, p.site_url, p.dirigeant_prenom,
+         p.dirigeant_nom, a.citation
+  from notifies n
+  join prospects p on p.id = n.prospect_id
+  left join analyses a on a.prospect_id = n.prospect_id
+  order by p.updated_at, n.id;
+$$;
+
+-- décision lue sur Telegram par WF-07b (ajout du 27/10) : valide, rejete, expire (48 h sans réponse : le brouillon
+-- sera reproposé) ou echec (envoi impossible : une tentative de plus). Seul un message encore en attente est
+-- modifié : un second clic ne change rien. Rend le statut du prospect, ou null.
+create or replace function enregistrer_decision(p_message uuid, p_decision text, p_detail text)
+returns text language plpgsql set search_path = public as $$
+declare
+  v_prospect uuid;
+  v_statut text;
+begin
+  if p_decision not in ('valide', 'rejete', 'expire', 'echec') then
+    raise exception 'décision inconnue : %', p_decision;
+  end if;
+
+  if p_decision in ('valide', 'rejete') then
+    update messages set decision = p_decision, decide_at = now()
+    where id = p_message and decision = 'en_attente'
+    returning prospect_id into v_prospect;
+    if v_prospect is null then
+      return null;
+    end if;
+    update prospects set
+      statut = case when p_decision = 'valide' then 'valide' else 'ecarte' end,
+      raison_ecart = case when p_decision = 'valide' then null else 'rejete_humain' end,
+      verrou_at = null,
+      derniere_erreur = null
+    where id = v_prospect and statut = 'brouillon'
+    returning statut into v_statut;
+    insert into evenements (prospect_id, workflow, niveau, message)
+    values (v_prospect, 'WF-07', 'info',
+            case when p_decision = 'valide' then 'brouillon validé sur Telegram' else 'brouillon rejeté sur Telegram' end);
+    return v_statut;
+  end if;
+
+  update messages set notifie_at = null
+  where id = p_message and decision = 'en_attente'
+  returning prospect_id into v_prospect;
+  if v_prospect is null then
+    return null;
+  end if;
+  if p_decision = 'echec' then
+    perform echec_prospect(v_prospect, 'WF-07', coalesce(p_detail, 'envoi Telegram impossible'));
+  end if;
+  select statut into v_statut from prospects where id = v_prospect;
+  return case when v_statut = 'brouillon' then 'en_attente' else v_statut end;
+end $$;
+
 -- avant l'appel Dropcontact (WF-03) : un prospect dont le domaine est dans desinscriptions est écarté en
 -- deja_desinscrit, sans que ses données partent chez un tiers. Rend les autres prospects identifiés du lot.
 create or replace function filtrer_desinscrits(p_ids text)
@@ -498,5 +572,5 @@ revoke all on function reserver_lot(text, int), maj_updated_at(), echec_prospect
   inserer_fiches(uuid, jsonb), enregistrer_identification(uuid, text, text, text, text),
   enregistrer_email(uuid, text, text), liberer_prospects(text, text, text), filtrer_desinscrits(text),
   enregistrer_scraping(uuid, text, text), enregistrer_analyse(uuid, jsonb, text),
-  enregistrer_brouillon(uuid, jsonb, text)
+  enregistrer_brouillon(uuid, jsonb, text), reserver_validation(int), enregistrer_decision(uuid, text, text)
   from public, anon, authenticated;
