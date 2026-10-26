@@ -16,6 +16,18 @@ docker compose up -d        # n8n sur http://localhost:5678
 
 Le schéma de la base est dans `supabase/schema.sql`. Il se colle dans l'éditeur SQL de Supabase.
 
+## Interface de consultation
+
+Une interface web locale, en lecture seule, montre l'entonnoir, les cabinets, leur analyse et les brouillons
+d'emails (plan : `docs/plans/2026-10-27-interface.md`, charte : `DESIGN.md`).
+
+```bash
+docker compose up -d interface               # http://localhost:8090, données réelles (INTERFACE_DATABASE_URL)
+docker compose --profile demo up -d          # http://localhost:8081, cabinets fictifs seulement
+```
+
+Elle lit Supabase avec le rôle `interface_lecture`, qui ne voit que les vues du schéma `interface`.
+
 ## Tests
 
 Les tests du schéma lancent un Postgres jetable dans Docker.

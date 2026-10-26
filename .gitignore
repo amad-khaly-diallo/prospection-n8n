@@ -10,6 +10,9 @@ __pycache__/
 # Données de prospects exportées à la main
 exports/
 
+# Captures et journaux du navigateur de test (Playwright)
+.playwright-mcp/
+
 # macOS
 .DS_Store
 

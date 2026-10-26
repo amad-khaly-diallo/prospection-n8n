@@ -1,0 +1,92 @@
+{% extends "base.html" %}
+{% from "_macros.html" import confiance, temps, icone %}
+{% block titre %}Messages{% endblock %}
+{% block contenu %}
+<header class="entete">
+  <div class="entete-texte">
+    <h1>Messages</h1>
+    <p class="entete-sous">{{ total|nombre }} brouillon{{ 's' if total > 1 }} rédigé{{ 's' if total > 1 }} par WF-06 · la décision se prend sur Telegram</p>
+  </div>
+</header>
+
+<nav class="onglets" aria-label="Filtrer par décision">
+  {% for cle, libelle in decisions.items() %}
+  <a href="/messages?decision={{ cle }}"{% if decision == cle %} aria-current="true"{% endif %}>{{ libelle }} <span class="compte">{{ effectifs[cle]|nombre }}</span></a>
+  {% endfor %}
+  <a href="/messages?decision=tous"{% if decision == 'tous' %} aria-current="true"{% endif %}>Tous <span class="compte">{{ total|nombre }}</span></a>
+</nav>
+
+{% if messages or choisi %}
+<div class="boite">
+  <nav class="boite-liste" aria-label="Brouillons">
+    {% if messages %}
+    <ol>
+      {% for m in messages %}
+      <li>
+        <a href="/messages?decision={{ decision }}&amp;id={{ m.id }}" class="boite-item"{% if choisi and m.id == choisi.id %} aria-current="true"{% endif %} data-message>
+          <span class="boite-item-tete">
+            <span class="boite-cabinet">{{ m.nom_entreprise }}</span>
+            <span class="boite-temps">{{ temps(m.updated_at) }}</span>
+          </span>
+          <span class="boite-objet">{{ m.objet }}</span>
+          <span class="boite-commune">{{ m.ville or '' }}</span>
+        </a>
+      </li>
+      {% endfor %}
+    </ol>
+    {% else %}
+    <p class="discret boite-vide">Aucun brouillon dans cette catégorie.</p>
+    {% endif %}
+  </nav>
+
+  {% if choisi %}
+  {% set texte, pied = separer_pied(choisi.corps, campagne) %}
+  <section class="lecture" aria-label="Brouillon pour {{ choisi.nom_entreprise }}">
+    <div class="lecture-barre">
+      <p class="lecture-position">{% if position is not none %}{{ position + 1 }} sur {{ messages|length }}{% else %}Hors de ce filtre{% endif %}</p>
+      <div class="lecture-nav">
+        {% if precedent %}<a class="bouton-icone" href="/messages?decision={{ decision }}&amp;id={{ precedent.id }}" data-precedent aria-label="Brouillon précédent" title="Précédent (k)">{{ icone('retour') }}</a>{% else %}<span class="bouton-icone" aria-disabled="true">{{ icone('retour') }}</span>{% endif %}
+        {% if suivant %}<a class="bouton-icone" href="/messages?decision={{ decision }}&amp;id={{ suivant.id }}" data-suivant aria-label="Brouillon suivant" title="Suivant (j)">{{ icone('suivant') }}</a>{% else %}<span class="bouton-icone" aria-disabled="true">{{ icone('suivant') }}</span>{% endif %}
+      </div>
+      <a class="lien-section" href="/entreprises/{{ choisi.prospect_id }}">Fiche du cabinet{{ icone('suivant') }}</a>
+    </div>
+
+    <div class="lecture-contenu">
+    <article class="lettre">
+      <dl class="lettre-entete">
+        <div><dt>À</dt><dd>{{ choisi.dirigeant_prenom }} {{ choisi.dirigeant_nom }} <span class="discret">&lt;{{ choisi.email }}&gt;</span></dd></div>
+        <div><dt>Cabinet</dt><dd>{{ choisi.nom_entreprise }}{% if choisi.ville %}, {{ choisi.ville }}{% endif %}</dd></div>
+        <div><dt>Objet</dt><dd class="lettre-objet">{{ choisi.objet }}</dd></div>
+      </dl>
+      <div class="lettre-corps">{{ texte }}</div>
+      {% if pied %}<div class="lettre-pied">{{ pied }}</div>{% endif %}
+    </article>
+
+    <aside class="justification" aria-labelledby="t-pourquoi">
+      <h2 id="t-pourquoi">Sur quoi s'appuie ce brouillon</h2>
+      {% if choisi.citation %}
+      <figure class="citation">
+        <blockquote>{{ choisi.citation }}</blockquote>
+        <figcaption>Phrase du site, vérifiée mot pour mot par WF-05</figcaption>
+      </figure>
+      {% endif %}
+      <dl class="analyse">
+        {% if choisi.activite %}<div><dt>Clientèle et activité</dt><dd>{{ choisi.activite }}</dd></div>{% endif %}
+        {% if choisi.opportunite %}<div><dt>Piste</dt><dd>{{ choisi.opportunite }}</dd></div>{% endif %}
+        <div><dt>Confiance</dt><dd>{{ confiance(choisi.confiance) }}</dd></div>
+        <div><dt>Longueur</dt><dd>{{ texte|mots }} mots <span class="discret">(60 à 90 attendus)</span> · <span class="mono">{{ choisi.prompt_version }}</span></dd></div>
+      </dl>
+    </aside>
+    </div>
+  </section>
+  {% endif %}
+</div>
+<p class="aide-clavier" aria-hidden="true"><kbd>j</kbd> suivant <kbd>k</kbd> précédent</p>
+{% else %}
+<section class="vide">
+  <h2>Aucun brouillon {{ {'en_attente': 'à relire', 'valide': 'validé', 'rejete': 'rejeté'}.get(decision, '') }}</h2>
+  <p>WF-06 rédige un brouillon pour chaque cabinet analysé ; la validation se fait sur Telegram (WF-07).
+    {% if decision != 'tous' %}<a href="/messages?decision=tous">Voir tous les brouillons</a>{% endif %}</p>
+</section>
+{% endif %}
+{% endblock %}

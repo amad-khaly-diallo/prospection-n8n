@@ -424,6 +424,58 @@ begin
   return v_nb;
 end $$;
 
+-- interface de consultation (ajout du 27/10, plan docs/plans/2026-10-27-interface.md) : le rôle interface_lecture
+-- ne voit que ces vues, en lecture. Elles appartiennent au propriétaire des tables et lisent donc sous RLS sans
+-- politique publique ; le rôle n'a aucun droit sur les tables. Mot de passe et connexion donnés par Amad, hors dépôt :
+-- alter role interface_lecture with login password '…';
+do $$ begin
+  if not exists (select from pg_roles where rolname = 'interface_lecture') then
+    create role interface_lecture nologin;
+  end if;
+end $$;
+create schema if not exists interface;
+
+create or replace view interface.campagnes as
+  select id, nom, secteur, zone, offre, quota_jour, active, expediteur_prenom, expediteur_nom, expediteur_site,
+         created_at
+  from campagnes;
+
+create or replace view interface.entreprises as
+  select p.id, p.campagne_id, p.nom_entreprise, p.domaine, p.site_url, p.telephone, p.code_postal, p.ville, p.siren,
+         p.dirigeant_prenom, p.dirigeant_nom, p.email, p.statut, p.raison_ecart, p.tentatives, p.derniere_erreur,
+         p.echec_at, p.verrou_at, p.created_at, p.updated_at,
+         coalesce(left(p.code_postal, 2) in ('77', '93', '94'), false) as dans_zone,
+         a.pertinent, a.confiance, a.citation_verifiee,
+         m.id as message_id, m.decision as message_decision
+  from prospects p
+  left join analyses a on a.prospect_id = p.id
+  left join messages m on m.prospect_id = p.id;
+
+create or replace view interface.analyses as
+  select prospect_id, markdown_source, pertinent, activite, opportunite, citation, citation_verifiee, confiance,
+         modele, prompt_version, tokens_entree, tokens_sortie, created_at
+  from analyses;
+
+create or replace view interface.messages as
+  select m.id, m.prospect_id, m.objet, m.corps, m.prompt_version, m.decision, m.notifie_at, m.decide_at,
+         m.envoye_at, m.reponse_at,
+         p.nom_entreprise, p.ville, p.code_postal, p.site_url, p.dirigeant_prenom, p.dirigeant_nom, p.email,
+         p.statut, p.updated_at,
+         a.citation, a.activite, a.opportunite, a.confiance
+  from messages m
+  join prospects p on p.id = m.prospect_id
+  left join analyses a on a.prospect_id = m.prospect_id;
+
+create or replace view interface.evenements as
+  select e.id, e.prospect_id, e.workflow, e.niveau, e.message, e.detail, e.created_at, p.nom_entreprise
+  from evenements e
+  left join prospects p on p.id = e.prospect_id;
+
+revoke all on schema interface from public, anon, authenticated;
+revoke all on all tables in schema interface from public, anon, authenticated;
+grant usage on schema interface to interface_lecture;
+grant select on all tables in schema interface to interface_lecture;
+
 -- pilotage
 create or replace view v_entonnoir with (security_invoker = true) as
   select statut, count(*) as nb from prospects group by statut;

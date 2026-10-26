@@ -1,0 +1,20 @@
+{% extends "base.html" %}
+{% block titre %}{{ titre }}{% endblock %}
+{% block contenu %}
+<section class="vide vide-erreur">
+  {% if exc.url_absente %}
+  <h1>Connexion à configurer</h1>
+  <p>L'interface ne sait pas encore où lire les données : la variable <code>INTERFACE_DATABASE_URL</code> est absente.</p>
+  <ol class="etapes-aide">
+    <li>Dans l'éditeur SQL de Supabase : <code>alter role interface_lecture with login password '…';</code></li>
+    <li>Dans <code>.env</code> : <code>INTERFACE_DATABASE_URL=postgresql://interface_lecture.&lt;ref&gt;:&lt;mot de passe&gt;@&lt;hôte du pooler&gt;:5432/postgres</code></li>
+    <li><code>docker compose up -d interface</code>, puis rechargez la page.</li>
+  </ol>
+  {% else %}
+  <h1>Base injoignable</h1>
+  <p>La connexion à la base a échoué. Vérifiez la connexion internet, l'URL de <code>INTERFACE_DATABASE_URL</code> et
+    le mot de passe du rôle <code>interface_lecture</code>, puis rechargez la page.</p>
+  {% if exc.args and exc.args[0] %}<pre class="erreur-texte">{{ exc.args[0] }}</pre>{% endif %}
+  {% endif %}
+</section>
+{% endblock %}

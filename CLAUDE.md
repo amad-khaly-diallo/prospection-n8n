@@ -2,8 +2,9 @@
 
 Ce fichier est lu automatiquement par Claude Code au démarrage. Il fixe le contexte et les règles.
 Claude travaille en autonomie (décision d'Amad du 20/10/2026, reprise ici le 21/10/2026) : il planifie, teste,
-code et documente. Amad lit les diffs et commite. Aucun agent ne décide seul d'une étape qui touche à l'argent,
-à un tiers ou à un envoi réel.
+code et documente. Depuis le 27/10/2026, Claude commite aussi (sans pousser) et lance des agents quand c'est utile ;
+il ne demande à Amad que ce qu'il ne doit pas inventer. Aucun agent ne décide seul d'une étape qui touche à
+l'argent, à un tiers ou à un envoi réel.
 
 ## Contexte en cinq lignes
 
@@ -42,7 +43,7 @@ docker compose down
 
 ## Ce qui reste à la main d'Amad
 
-- Lire chaque diff, commiter et pousser.
+- Relire les commits de Claude et pousser.
 - Créer ses comptes (Telegram, Apify, Firecrawl, Dropcontact, Console Claude) et saisir les clés dans `.env` ou dans n8n.
 - Appliquer le schéma sur son projet Supabase, sauf s'il le confie explicitement à Claude.
 - Tout achat (domaine, boîte mail, crédit API), tout envoi réel, tout message à un tiers.

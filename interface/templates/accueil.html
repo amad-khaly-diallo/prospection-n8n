@@ -1,0 +1,172 @@
+{% extends "base.html" %}
+{% from "_macros.html" import temps, niveau, icone %}
+{% block titre %}Vue d'ensemble{% endblock %}
+{% block contenu %}
+<header class="entete">
+  <div class="entete-texte">
+    <h1>Vue d'ensemble</h1>
+    {% if campagne %}
+    <p class="entete-sous">{{ campagne.nom }}<span class="sep" aria-hidden="true">·</span>{{ campagne.zone }}</p>
+    {% endif %}
+  </div>
+</header>
+
+{% if campagne %}
+<p class="offre"><span class="offre-etiquette">Offre</span> {{ campagne.offre }}</p>
+{% endif %}
+
+{% if total == 0 %}
+<section class="vide">
+  <h2>Aucun cabinet pour l'instant</h2>
+  <p>Les cabinets apparaissent ici dès que WF-01 en repère sur Google Maps. Lancez le formulaire de sourcing dans
+    n8n avec une commune de la zone, puis revenez : l'entonnoir se remplit à chaque workflow.</p>
+</section>
+{% else %}
+<div class="accueil">
+  <div class="accueil-principal">
+  <section class="section section-entonnoir" aria-labelledby="t-entonnoir">
+    <div class="section-tete">
+      <h2 id="t-entonnoir">Entonnoir</h2>
+      <p class="section-note">{{ total|nombre }} cabinets repérés depuis le début</p>
+    </div>
+    <table class="entonnoir">
+      <caption class="visuellement-cache">Nombre de cabinets ayant atteint chaque étape</caption>
+      <thead>
+        <tr>
+          <th scope="col">Étape</th>
+          <th scope="col" class="col-barre"><span class="visuellement-cache">Part des cabinets repérés</span></th>
+          <th scope="col" class="num">Atteint</th>
+          <th scope="col" class="num">Passage</th>
+          <th scope="col" class="num">Encore ici</th>
+          <th scope="col" class="num">Sortis</th>
+        </tr>
+      </thead>
+      <tbody>
+        {% for e in etapes %}
+        <tr class="{% if e.atteint == 0 %}etape-vide{% endif %}">
+          <th scope="row">
+            <span class="etape-nom">{{ e.libelle }}</span>
+            <span class="etape-wf">{{ e.workflow }}</span>
+          </th>
+          <td class="col-barre">
+            <svg class="barre-svg" width="100%" height="10" aria-hidden="true" focusable="false">
+              <rect class="barre-fond" x="0" y="0" width="100%" height="10" rx="2"/>
+              {% if e.atteint %}<rect class="barre-plein" x="0" y="0" width="{{ (e.atteint / maximum * 100)|round(2) }}%" height="10" rx="2"/>{% endif %}
+            </svg>
+          </td>
+          <td class="num fort">{{ e.atteint|nombre }}</td>
+          <td class="num discret">{{ e.taux|pourcent }}</td>
+          <td class="num">
+            {% if e.presents %}<a href="/entreprises?statut={{ e.statut }}">{{ e.presents|nombre }}</a>{% else %}<span class="discret">0</span>{% endif %}
+          </td>
+          <td class="num">{% if e.sortis %}{{ e.sortis|nombre }}{% else %}<span class="discret">0</span>{% endif %}</td>
+        </tr>
+        {% endfor %}
+      </tbody>
+    </table>
+    <p class="legende">« Atteint » compte aussi les cabinets écartés plus loin dans la chaîne. « Passage » rapporte
+      chaque étape à la précédente.</p>
+  </section>
+
+
+  <section class="section" aria-labelledby="t-sorties">
+    <div class="section-tete">
+      <h2 id="t-sorties">Sorties de l'entonnoir</h2>
+      <a class="lien-section" href="/entreprises?statut=ecarte">Voir les écartés{{ icone('suivant') }}</a>
+    </div>
+    {% if ecarts %}
+    {% set max_ecart = ecarts[0].n %}
+    <ul class="ecarts">
+      {% for r in ecarts %}
+      <li>
+        <span class="ecart-nom">{{ RAISONS.get(r.raison_ecart, r.raison_ecart or 'Sans raison') }}</span>
+        <svg class="barre-svg barre-fine" width="100%" height="6" aria-hidden="true" focusable="false">
+          <rect class="barre-plein barre-neutre" x="0" y="0" width="{{ (r.n / max_ecart * 100)|round(2) }}%" height="6" rx="2"/>
+        </svg>
+        <span class="num fort">{{ r.n|nombre }}</span>
+      </li>
+      {% endfor %}
+    </ul>
+    {% else %}
+    <p class="discret">Aucun cabinet écarté.</p>
+    {% endif %}
+  </section>
+  </div>
+
+  <aside class="accueil-cote">
+    <section class="section" aria-labelledby="t-relire">
+      <div class="section-tete">
+        <h2 id="t-relire">À relire</h2>
+        {% if a_relire %}<a class="lien-section" href="/messages">Boîte de lecture{{ icone('suivant') }}</a>{% endif %}
+      </div>
+      {% if a_relire %}
+      <p class="phrase-chiffre"><strong>{{ a_relire|length }}</strong> brouillon{{ 's' if a_relire|length > 1 }} en attente de votre relecture.</p>
+      <ul class="liste-courte">
+        {% for m in a_relire[:5] %}
+        <li>
+          <a href="/messages?id={{ m.id }}">
+            <span class="liste-titre">{{ m.nom_entreprise }}</span>
+            <span class="liste-sous">{{ m.objet }}</span>
+          </a>
+        </li>
+        {% endfor %}
+      </ul>
+      {% if a_relire|length > 5 %}<p class="discret petit">et {{ a_relire|length - 5 }} autres.</p>{% endif %}
+      {% else %}
+      <p class="discret">Aucun brouillon en attente. WF-06 en rédige un pour chaque cabinet analysé.</p>
+      {% endif %}
+    </section>
+
+    <section class="section" aria-labelledby="t-cout">
+      <div class="section-tete">
+        <h2 id="t-cout">Dépense IA</h2>
+        <p class="section-note">{{ cout.total|dollars }}</p>
+      </div>
+      {% if cout.workflows %}
+      <table class="tableau-compact">
+        <thead>
+          <tr><th scope="col">Workflow</th><th scope="col" class="num">Entrée</th><th scope="col" class="num">Sortie</th><th scope="col" class="num">Coût</th></tr>
+        </thead>
+        <tbody>
+          {% for w in cout.workflows %}
+          <tr>
+            <th scope="row"><span class="mono">{{ w.workflow }}</span> <span class="discret petit">{{ w.modele }}</span></th>
+            <td class="num">{{ w.tokens_entree|nombre }}</td>
+            <td class="num">{{ w.tokens_sortie|nombre }}</td>
+            <td class="num fort">{{ w.dollars|dollars }}</td>
+          </tr>
+          {% endfor %}
+        </tbody>
+      </table>
+      <p class="legende">Tokens journalisés par chaque lot, au prix public par million de tokens. Estimation : la
+        facture fait foi dans la Console Claude.</p>
+      {% else %}
+      <p class="discret">Aucun appel à l'API Claude journalisé pour l'instant.</p>
+      {% endif %}
+    </section>
+  <section class="section" aria-labelledby="t-activite">
+    <div class="section-tete">
+      <h2 id="t-activite">Dernière activité</h2>
+      <a class="lien-section" href="/journal">Journal complet{{ icone('suivant') }}</a>
+    </div>
+    {% if evenements %}
+    <ol class="activite">
+      {% for ev in evenements %}
+      <li>
+        <span class="activite-temps">{{ temps(ev.created_at) }}</span>
+        <span class="mono petit">{{ ev.workflow }}</span>
+        <span class="activite-texte">
+          {% if ev.niveau != 'info' %}{{ niveau(ev.niveau) }} {% endif %}{{ ev.message }}{% if ev.nom_entreprise %} — <a href="/entreprises/{{ ev.prospect_id }}">{{ ev.nom_entreprise }}</a>{% endif %}
+        </span>
+      </li>
+      {% endfor %}
+    </ol>
+    {% else %}
+    <p class="discret">Aucun événement journalisé.</p>
+    {% endif %}
+  </section>
+  </aside>
+
+</div>
+{% endif %}
+{% endblock %}

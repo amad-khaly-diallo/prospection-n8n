@@ -49,6 +49,15 @@ et la démo Factur-X de deux minutes prête. Dépense du palier : moins de 10 �
   SQL, objets de 5 à 6 mots), 1 écarté en `controle_redaction` (objet de 7 mots aux deux essais). 21 968 tokens en
   entrée, 5 077 en sortie, environ 0,10 $. Brouillons à lire par Amad dans Supabase (table `messages`) ; les corps
   frôlent la limite de 90 mots et les objets celle de 6 : piste pour `redaction_v2` après lecture.
+- **Interface de consultation** (demande d'Amad du 27/10, hors cahier ; plan `docs/plans/2026-10-27-interface.md`,
+  `PRODUCT.md`, `DESIGN.md`) : vue d'ensemble (entonnoir, sorties, dépense IA, activité), entreprises filtrables,
+  fiche avec citation surlignée dans le texte du site, boîte de lecture des brouillons (raccourcis j / k), journal.
+  Lecture seule par le rôle `interface_lecture` et les vues du schéma `interface`. 718 tests passés. Mode démo à
+  cabinets fictifs sur http://localhost:8081. Pour les vraies données (http://localhost:8090), Amad :
+  1. recolle `supabase/schema.sql` (rôle et vues ; l'application directe par Claude a été refusée) ;
+  2. `alter role interface_lecture with login password '…';` dans l'éditeur SQL ;
+  3. ajoute `INTERFACE_DATABASE_URL=postgresql://interface_lecture.<ref>:<mot de passe>@<hôte du pooler>:5432/postgres`
+     à `.env`, puis `docker compose up -d interface`.
 - Copies inactives à supprimer dans n8n : `WF-05 essai fictif`, `WF-05 essai injection`, `WF-06 essai fictif`.
 - Crédits : Dropcontact environ 28 sur 50 (à vérifier sur le compte) ; Firecrawl environ 27 sur 1 000 ce mois-ci.
 - Domaines : `amaddiallo.fr` acheté, boîte `khaly@amaddiallo.fr` (SPF, DKIM, DMARC à PASS), préchauffage manuel

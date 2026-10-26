@@ -1,0 +1,42 @@
+{% macro pastille(statut, raison=None) -%}
+<span class="pastille pastille-{{ FAMILLE_STATUT.get(statut, 'neutre') }}"
+  {%- if statut == 'ecarte' and raison %} title="{{ RAISONS.get(raison, raison) }}"{% endif %}>
+  {{- STATUT_SINGULIER.get(statut, statut) -}}
+</span>
+{%- endmacro %}
+
+{% macro confiance(niveau, verifiee=None) -%}
+{% if niveau -%}
+<span class="confiance confiance-{{ niveau }}">
+  <span class="confiance-point" aria-hidden="true"></span>{{ niveau|capitalize }}
+  {%- if verifiee %}<span class="visuellement-cache">, citation vérifiée</span>{% endif %}
+</span>
+{%- else -%}
+<span class="discret">—</span>
+{%- endif %}
+{%- endmacro %}
+
+{% macro temps(dt) -%}
+{% if dt %}<time datetime="{{ dt.isoformat() }}" title="{{ dt|date }}">{{ dt|relatif }}</time>{% else %}<span class="discret">—</span>{% endif %}
+{%- endmacro %}
+
+{% macro niveau(n) -%}
+<span class="niveau niveau-{{ n }}">{{ {'info': 'Info', 'alerte': 'Alerte', 'erreur': 'Erreur'}.get(n, n) }}</span>
+{%- endmacro %}
+
+{% macro icone(nom) -%}
+<svg class="icone" aria-hidden="true" width="16" height="16" viewBox="0 0 16 16" fill="none" stroke="currentColor"
+  stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round">
+{%- if nom == 'externe' %}<path d="M9.5 2.5h4v4M13.5 2.5 7.5 8.5M12 9.5v3a1 1 0 0 1-1 1H3.5a1 1 0 0 1-1-1V5a1 1 0 0 1 1-1h3"/>
+{%- elif nom == 'retour' %}<path d="M10 3.5 5.5 8l4.5 4.5"/>
+{%- elif nom == 'suivant' %}<path d="M6 3.5 10.5 8 6 12.5"/>
+{%- elif nom == 'chercher' %}<circle cx="7" cy="7" r="4.25"/><path d="m10.25 10.25 3.25 3.25"/>
+{%- elif nom == 'copier' %}<rect x="5.5" y="5.5" width="8" height="8" rx="1.5"/><path d="M10.5 5.5V3.5a1 1 0 0 0-1-1h-6a1 1 0 0 0-1 1v6a1 1 0 0 0 1 1h2"/>
+{%- elif nom == 'verifie' %}<path d="m3.5 8.5 3 3 6-7"/>
+{%- elif nom == 'accueil' %}<path d="M2.5 13.5h11M4 11V8M7 11V5M10 11V7M13 11V3.5"/>
+{%- elif nom == 'entreprises' %}<rect x="2.5" y="2.5" width="11" height="11" rx="1.5"/><path d="M2.5 6.5h11M6.5 6.5v7"/>
+{%- elif nom == 'messages' %}<rect x="2" y="3.5" width="12" height="9" rx="1.5"/><path d="m2.5 4.5 5.5 4 5.5-4"/>
+{%- elif nom == 'journal' %}<path d="M3 4h10M3 8h10M3 12h6"/>
+{%- endif %}
+</svg>
+{%- endmacro %}

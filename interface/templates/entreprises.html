@@ -1,0 +1,86 @@
+{% extends "base.html" %}
+{% from "_macros.html" import pastille, confiance, temps, icone %}
+{% block titre %}Entreprises{% endblock %}
+{% macro url(statut=filtre.statut, zone=filtre.zone, q=filtre.q, tri=filtre.tri) -%}
+/entreprises?{{ {'statut': statut, 'zone': zone, 'q': q, 'tri': tri if tri != 'maj' else ''}|dictsort|selectattr(1)|list|urlencode }}
+{%- endmacro %}
+{% block contenu %}
+<header class="entete">
+  <div class="entete-texte">
+    <h1>Entreprises</h1>
+    <p class="entete-sous">{{ entreprises|length|nombre }} affichée{{ 's' if entreprises|length > 1 }} sur {{ total|nombre }}</p>
+  </div>
+  <form class="recherche" method="get" action="/entreprises" role="search">
+    <label class="visuellement-cache" for="q">Rechercher un cabinet</label>
+    {{ icone('chercher') }}
+    <input id="q" name="q" type="search" value="{{ filtre.q }}" placeholder="Nom, commune, code postal…"
+      autocomplete="off" spellcheck="false">
+    <kbd class="raccourci" aria-hidden="true">/</kbd>
+    {% if filtre.statut %}<input type="hidden" name="statut" value="{{ filtre.statut }}">{% endif %}
+    {% if filtre.zone %}<input type="hidden" name="zone" value="{{ filtre.zone }}">{% endif %}
+    {% if filtre.tri != 'maj' %}<input type="hidden" name="tri" value="{{ filtre.tri }}">{% endif %}
+  </form>
+</header>
+
+<div class="filtres">
+  <nav class="onglets" aria-label="Filtrer par statut">
+    <a href="{{ url(statut='') }}"{% if not filtre.statut %} aria-current="true"{% endif %}>Tous <span class="compte">{{ total|nombre }}</span></a>
+    {% for cle, (libelle, _) in groupes.items() %}
+    <a href="{{ url(statut=cle) }}"{% if filtre.statut == cle %} aria-current="true"{% endif %}>{{ libelle }} <span class="compte">{{ effectifs[cle]|nombre }}</span></a>
+    {% endfor %}
+    {% if filtre.statut and filtre.statut not in groupes %}
+    <a href="{{ url() }}" aria-current="true">{{ STATUTS.get(filtre.statut, filtre.statut) }}</a>
+    {% endif %}
+  </nav>
+  <nav class="segments" aria-label="Filtrer par zone">
+    <a href="{{ url(zone='') }}"{% if not filtre.zone %} aria-current="true"{% endif %}>Toutes zones</a>
+    {% for cle, libelle in zones.items() %}
+    <a href="{{ url(zone=cle) }}"{% if filtre.zone == cle %} aria-current="true"{% endif %}>{{ libelle }}</a>
+    {% endfor %}
+  </nav>
+</div>
+
+{% if entreprises %}
+<div class="tableau-cadre">
+  <table class="tableau tableau-lignes">
+    <thead>
+      <tr>
+        {% for cle, libelle, classe in [('nom', 'Cabinet', ''), ('commune', 'Commune', ''), (None, 'Dirigeant', 'col-dirigeant'), ('statut', 'Statut', ''), (None, 'Analyse', 'col-analyse'), ('maj', 'Mis à jour', 'num')] %}
+        <th scope="col" class="{{ classe }}"{% if cle and filtre.tri == cle %} aria-sort="{{ 'descending' if cle == 'maj' else 'ascending' }}"{% endif %}>
+          {% if cle %}<a class="tri" href="{{ url(tri=cle) }}">{{ libelle }}</a>{% else %}{{ libelle }}{% endif %}
+        </th>
+        {% endfor %}
+      </tr>
+    </thead>
+    <tbody>
+      {% for e in entreprises %}
+      <tr>
+        <td class="col-cabinet">
+          <a class="lien-ligne" href="/entreprises/{{ e.id }}">{{ e.nom_entreprise }}</a>
+          <span class="sous-ligne mono">{{ e.domaine }}</span>
+        </td>
+        <td>
+          {% if e.ville %}{{ e.ville }}{% else %}<span class="discret">—</span>{% endif %}
+          {% if e.code_postal %}<span class="sous-ligne mono{% if not e.dans_zone %} hors-zone{% endif %}">{{ e.code_postal }}</span>{% endif %}
+        </td>
+        <td class="col-dirigeant">
+          {% if e.dirigeant_nom %}{{ e.dirigeant_prenom or '' }} {{ e.dirigeant_nom }}{% else %}<span class="discret">—</span>{% endif %}
+        </td>
+        <td>
+          {{ pastille(e.statut, e.raison_ecart) }}
+          {% if e.statut == 'ecarte' and e.raison_ecart %}<span class="sous-ligne">{{ RAISONS.get(e.raison_ecart, e.raison_ecart) }}</span>{% endif %}
+        </td>
+        <td class="col-analyse">{{ confiance(e.confiance, e.citation_verifiee) }}</td>
+        <td class="num discret">{{ temps(e.updated_at) }}</td>
+      </tr>
+      {% endfor %}
+    </tbody>
+  </table>
+</div>
+{% else %}
+<section class="vide">
+  <h2>Aucun cabinet ne correspond</h2>
+  <p>{% if filtre.q %}Rien pour « {{ filtre.q }} » avec ces filtres. {% endif %}<a href="/entreprises">Retirer tous les filtres</a></p>
+</section>
+{% endif %}
+{% endblock %}

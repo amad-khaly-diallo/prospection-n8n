@@ -1,0 +1,9 @@
+{% extends "base.html" %}
+{% block titre %}{{ quoi }} introuvable{% endblock %}
+{% block contenu %}
+<section class="vide">
+  <h1>{{ quoi }} introuvable</h1>
+  <p>Ce lien ne correspond à rien dans la base. Le cabinet a peut-être été supprimé, ou l'adresse est incomplète.</p>
+  <p><a href="/entreprises">Revenir à la liste des entreprises</a></p>
+</section>
+{% endblock %}

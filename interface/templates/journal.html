@@ -1,0 +1,54 @@
+{% extends "base.html" %}
+{% from "_macros.html" import temps, niveau as pastille_niveau %}
+{% block titre %}Journal{% endblock %}
+{% block contenu %}
+<header class="entete">
+  <div class="entete-texte">
+    <h1>Journal</h1>
+    <p class="entete-sous">Événements écrits par les workflows dans la table <span class="mono">evenements</span>, du plus récent au plus ancien</p>
+  </div>
+</header>
+
+<nav class="onglets" aria-label="Filtrer par niveau">
+  <a href="/journal"{% if not niveau %} aria-current="true"{% endif %}>Tous</a>
+  {% for cle, libelle in niveaux.items() %}
+  <a href="/journal?niveau={{ cle }}"{% if niveau == cle %} aria-current="true"{% endif %}>{{ libelle }}</a>
+  {% endfor %}
+</nav>
+
+{% if evenements %}
+<div class="tableau-cadre">
+  <table class="tableau">
+    <thead>
+      <tr>
+        <th scope="col" class="col-temps">Quand</th>
+        <th scope="col">Workflow</th>
+        <th scope="col">Niveau</th>
+        <th scope="col">Message</th>
+        <th scope="col">Cabinet</th>
+      </tr>
+    </thead>
+    <tbody>
+      {% for ev in evenements %}
+      <tr>
+        <td class="discret col-temps">{{ temps(ev.created_at) }}</td>
+        <td class="mono">{{ ev.workflow }}</td>
+        <td>{{ pastille_niveau(ev.niveau) }}</td>
+        <td class="col-message">
+          {{ ev.message }}
+          {% if ev.detail %}<span class="sous-ligne mono detail">{% for k, v in ev.detail.items() %}{{ k }} {% if v is number %}{{ v|nombre }}{% elif v is sequence and v is not string %}{{ v|join(' ; ') }}{% else %}{{ v }}{% endif %}{% if not loop.last %} · {% endif %}{% endfor %}</span>{% endif %}
+        </td>
+        <td>{% if ev.prospect_id and ev.nom_entreprise %}<a href="/entreprises/{{ ev.prospect_id }}">{{ ev.nom_entreprise }}</a>{% else %}<span class="discret">—</span>{% endif %}</td>
+      </tr>
+      {% endfor %}
+    </tbody>
+  </table>
+</div>
+{% if evenements|length >= 300 %}<p class="legende">Seuls les 300 derniers événements sont affichés.</p>{% endif %}
+{% else %}
+<section class="vide">
+  <h2>Aucun événement{% if niveau %} de ce niveau{% endif %}</h2>
+  <p>Chaque workflow écrit ici ses bilans de lot, ses alertes et ses erreurs.</p>
+</section>
+{% endif %}
+{% endblock %}
