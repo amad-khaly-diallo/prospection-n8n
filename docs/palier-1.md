@@ -34,29 +34,29 @@ et la démo Factur-X de deux minutes prête. Dépense du palier : moins de 10 �
   juillet 2026), Zimbra Starter à 0,36 € TTC par mois et par compte (page OVHcloud). Environ 15 € la première
   année pour les deux boîtes et le domaine.
 
-## Où on s'est arrêté (26/10/2026, soir)
+## Où on s'est arrêté (27/10/2026)
 
-- Chaîne réelle passée de bout en bout jusqu'à **WF-05** : 19 cabinets de la zone analysés, **18 en `analyse`**
-  (3 en confiance haute, 15 en confiance moyenne, toutes les citations vérifiées) et 1 écarté en `hors_cible`.
-  Restent 2 cabinets parisiens en `scrape`, à mettre à part avant WF-06 (verrouillés le temps de WF-05, puis
-  déverrouillés). Il en faut 20 pour le jeu de test de WF-05 et WF-06 (étape 17) : un formulaire de plus (Roissy-en-Brie
-  ou Combs-la-Ville, par exemple) suffira.
-- WF-05 vérifié avant la dépense : copie à réponses simulées (5 cas : retenu, hors cible, citation corrigée au second
-  essai, citation fausse deux fois, réponse coupée vers WF-98 ; un lot sans second essai passe aussi le Merge), puis
-  recette d'injection avec le vrai modèle sur deux pages fictives (« ignore les instructions précédentes », fausse
-  balise `</site>`) : les deux pièges ignorés. Les copies `WF-05 essai fictif` et `WF-05 essai injection` restent
-  dans n8n, inactives, à supprimer.
-- Crédits : Dropcontact environ 28 sur 50 (à vérifier sur le compte) ; Firecrawl environ 27 sur 1 000 ce mois-ci ;
-  API Claude : 115 298 tokens en entrée et 11 141 en sortie pour les 19 cabinets, soit environ 0,02 $.
+- Chaîne réelle passée de bout en bout jusqu'à **WF-05** : 18 cabinets de la zone en `analyse` (3 en confiance
+  haute, 15 en confiance moyenne, toutes les citations vérifiées), 1 écarté en `hors_cible`. 2 cabinets parisiens
+  restent en `scrape`, à mettre à part. Formulaire Roissy-en-Brie lancé par Amad le 27/10 : 1 fiche retenue sur 10,
+  pas encore passée par WF-02 à WF-05.
+- WF-05 vérifié avant la dépense : copie à réponses simulées (5 cas), recette d'injection avec le vrai modèle (deux
+  pièges ignorés). Coût du premier lot : 115 298 tokens en entrée, 11 141 en sortie, environ 0,02 $.
+- **WF-06 Rédaction IA** écrit le 27/10 : plan, prompt `redaction_v1`, `enregistrer_brouillon`, 646 tests passés,
+  importé, essai simulé passé (email retenu, corrigé au second essai, écarté après deux essais, réponse coupée vers
+  WF-98). Schéma recollé et expéditeur renseigné par Amad le 27/10. **Premier lot réel le 27/10** (deux passages
+  de 10) : 17 `brouillon` (messages `en_attente`, pied de mail présent partout, corps de 79 à 92 mots au découpage
+  SQL, objets de 5 à 6 mots), 1 écarté en `controle_redaction` (objet de 7 mots aux deux essais). 21 968 tokens en
+  entrée, 5 077 en sortie, environ 0,10 $. Brouillons à lire par Amad dans Supabase (table `messages`) ; les corps
+  frôlent la limite de 90 mots et les objets celle de 6 : piste pour `redaction_v2` après lecture.
+- Copies inactives à supprimer dans n8n : `WF-05 essai fictif`, `WF-05 essai injection`, `WF-06 essai fictif`.
+- Crédits : Dropcontact environ 28 sur 50 (à vérifier sur le compte) ; Firecrawl environ 27 sur 1 000 ce mois-ci.
 - Domaines : `amaddiallo.fr` acheté, boîte `khaly@amaddiallo.fr` (SPF, DKIM, DMARC à PASS), préchauffage manuel
   depuis le 25/10, premier envoi réel au plus tôt le 8/11. `khaly@amaddiallo.dev` en redirection.
-- Dernier commit : `97e6f65` (WF-05). Cette mise à jour de la feuille de route reste à commiter.
 
-Programme suivant :
-1. WF-06 (rédaction de l'email) sur les cabinets en `analyse`, cabinets parisiens mis à part.
-2. Un formulaire WF-01 de plus pour atteindre 20 cabinets (Amad lance le formulaire).
-3. Points ouverts : purge de l'historique des exécutions n8n (données Dropcontact et sites) ; Postgres 17 pour la
-   base interne de n8n ; surveiller le plantage 139 de `n8n execute` s'il revient.
+Points ouverts : pied de mail (« sources publiques » alors que l'email vient de Dropcontact) à vérifier à une source
+officielle avant le premier envoi réel ; purge de l'historique des exécutions n8n ; Postgres 17 pour la base interne
+de n8n ; plantage 139 de `n8n execute` à surveiller.
 
 Session Claude : les commandes Docker, `.venv/bin/pytest` et `.venv/bin/python scripts/importer_workflows.py`
 sont exclues du bac à sable, mais seulement lancées seules, depuis la racine du dépôt (pas de `&&`, pas de `|`).
@@ -81,7 +81,7 @@ sont exclues du bac à sable, mais seulement lancées seules, depuis la racine d
 | 14 | WF-03 Email : écrit et testé hors ligne le 22/10 (plan `docs/plans/2026-10-22-wf03-email.md`). Compte et credential Dropcontact créés le 25/10. Importé le 25/10 ; essai dans n8n sur une copie à données fictives (base, Dropcontact et WF-98 remplacés), les quatre cas passent. Premier lot réel le 25/10, avec l'accord d'Amad : 10 prospects, 5 crédits consommés (45 restants), 5 sans email, 5 emails nominatifs écartés à tort (qualification en français, voir le plan, section 6). Corrigé, testé, réimporté. Reste : reprendre ces 5 prospects | En partie | Claude ; Amad décide de la reprise |
 | 15 | WF-04 Scraping : écrit le 25/10 (plan `docs/plans/2026-10-25-wf04-scraping.md`). 412 tests passés, schéma recollé dans Supabase par Amad. Importé ; essai dans n8n sur une copie à données fictives : site normal, site injoignable, site presque vide, tous conformes. Premier lot réel le 25/10 sur les 5 emails trouvés : 4 `scrape`, 1 `contenu_insuffisant` (domaine repris par un site de spam). Choix des pages et assemblage améliorés après ce lot (plan, section 5), 431 tests passés, réimporté. Les 4 cabinets lus par l'ancienne version, remis en `email_ok` et relus le 26/10 : 4 `scrape`, 2 ou 3 pages chacun, environ 5 000 caractères par page | Fait | Claude |
 | 16 | Domaine secondaire `amaddiallo.fr` et boîte, SPF, DKIM, DMARC, début du préchauffage | Avancé au 23/10 | Amad (achat), Claude (valeurs DNS et contrôle) |
-| 17 | Jeu de test de 20 sites, WF-05 et WF-06, itérations sur les prompts. WF-05 Analyse IA écrit et testé hors ligne le 26/10 (plan `docs/plans/2026-10-26-wf05-analyse.md`, prompt `prompts/analyse_v1.md`, `claude-haiku-5-5`, environ 0,002 € par cabinet), 548 tests passés ; `enregistrer_analyse` ajoutée au schéma, à recoller dans Supabase ; credential `Claude` à créer ; ni importé ni lancé | En partie | Claude ; Amad (credential, schéma, accord pour la dépense) |
+| 17 | Jeu de test de 20 sites, WF-05 et WF-06, itérations sur les prompts. WF-05 Analyse IA (plan `docs/plans/2026-10-26-wf05-analyse.md`, prompt `prompts/analyse_v1.md`, `claude-haiku-5-5`) : importé, essais simulé et d'injection passés, premier lot réel le 26/10 (18 `analyse`, 1 `hors_cible`, environ 0,02 $). WF-06 Rédaction IA écrit le 27/10 (plan `docs/plans/2026-10-27-wf06-redaction.md`, prompt `prompts/redaction_v1.md`, `claude-sonnet-5-5`), 646 tests passés, importé, essai simulé passé (4 cas) ; `enregistrer_brouillon` et les colonnes de l'expéditeur à recoller dans Supabase, expéditeur à renseigner, pas encore lancé | En partie | Claude ; Amad (schéma, expéditeur, accord pour la dépense) |
 | 18 | Tunnel Cloudflare et WF-07 Validation Telegram | À faire | Claude, Amad pour le compte Cloudflare |
 | 19 | Démo filmée de deux minutes (interface Factur-X) | À faire | Amad filme, Claude prépare le déroulé |
 | 20 | 20 brouillons validés : condition du palier 1 | À faire | Amad juge |

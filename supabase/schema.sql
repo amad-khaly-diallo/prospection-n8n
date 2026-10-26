@@ -347,6 +347,50 @@ begin
   return v_statut;
 end $$;
 
+-- expéditeur, pour le pied de mail ajouté par WF-06 (ajout du 27/10) : renseigné par Amad, jamais envoyé au modèle.
+alter table campagnes add column if not exists expediteur_prenom text;
+alter table campagnes add column if not exists expediteur_nom text;
+alter table campagnes add column if not exists expediteur_site text;
+
+-- brouillon rédigé par WF-06 pour chaque prospect du lot (ajout du 27/10).
+-- p_message : objet, corps (pied de mail compris), modele, prompt_version, tokens_entree, tokens_sortie,
+-- controles_rates (liste de textes courts).
+-- Sans raison : ligne messages en_attente (un ancien message du prospect est remplacé), statut brouillon.
+-- Raison controle_redaction : ecarte, la liste des contrôles ratés dans evenements, sans le texte de l'email.
+create or replace function enregistrer_brouillon(p_prospect uuid, p_message jsonb, p_raison text)
+returns text language plpgsql set search_path = public as $$
+declare
+  v_statut text;
+begin
+  if p_raison is not null and p_raison <> 'controle_redaction' then
+    raise exception 'raison étrangère à WF-06 : %', p_raison;
+  end if;
+  if p_raison is null and (coalesce(trim(p_message->>'objet'), '') = '' or coalesce(trim(p_message->>'corps'), '') = '') then
+    raise exception 'brouillon sans objet ou sans corps pour le prospect %', p_prospect;
+  end if;
+
+  update prospects set
+    statut = case when p_raison is null then 'brouillon' else 'ecarte' end,
+    raison_ecart = p_raison,
+    verrou_at = null,
+    derniere_erreur = null
+  where id = p_prospect and statut = 'analyse'
+  returning statut into v_statut;
+
+  if v_statut = 'brouillon' then
+    insert into messages (prospect_id, objet, corps, prompt_version)
+    values (p_prospect, p_message->>'objet', p_message->>'corps', p_message->>'prompt_version')
+    on conflict (prospect_id) do update set
+      objet = excluded.objet, corps = excluded.corps, prompt_version = excluded.prompt_version,
+      decision = 'en_attente', notifie_at = null, decide_at = null, envoye_at = null, reponse_at = null;
+  elsif v_statut = 'ecarte' then
+    insert into evenements (prospect_id, workflow, niveau, message, detail)
+    values (p_prospect, 'WF-06', 'info', 'email écarté après deux essais',
+            jsonb_build_object('controles_rates', coalesce(p_message->'controles_rates', '[]'::jsonb)));
+  end if;
+  return v_statut;
+end $$;
+
 -- avant l'appel Dropcontact (WF-03) : un prospect dont le domaine est dans desinscriptions est écarté en
 -- deja_desinscrit, sans que ses données partent chez un tiers. Rend les autres prospects identifiés du lot.
 create or replace function filtrer_desinscrits(p_ids text)
@@ -401,5 +445,6 @@ revoke all on campagnes, prospects, analyses, messages, desinscriptions, eveneme
 revoke all on function reserver_lot(text, int), maj_updated_at(), echec_prospect(uuid, text, text),
   inserer_fiches(uuid, jsonb), enregistrer_identification(uuid, text, text, text, text),
   enregistrer_email(uuid, text, text), liberer_prospects(text, text, text), filtrer_desinscrits(text),
-  enregistrer_scraping(uuid, text, text), enregistrer_analyse(uuid, jsonb, text)
+  enregistrer_scraping(uuid, text, text), enregistrer_analyse(uuid, jsonb, text),
+  enregistrer_brouillon(uuid, jsonb, text)
   from public, anon, authenticated;
