@@ -34,27 +34,29 @@ et la démo Factur-X de deux minutes prête. Dépense du palier : moins de 10 �
   juillet 2026), Zimbra Starter à 0,36 € TTC par mois et par compte (page OVHcloud). Environ 15 € la première
   année pour les deux boîtes et le domaine.
 
-## Où on s'est arrêté (26/10/2026, à reprendre le 27/10)
+## Où on s'est arrêté (26/10/2026, soir)
 
-- Chaîne réelle passée de bout en bout jusqu'à WF-04 : **18 cabinets en `scrape`** (16 dans la zone, 2 à Paris),
-  prêts pour WF-05. Il en faut 20 pour le jeu de test de WF-05 et WF-06 (étape 17). Le 26/10 : filtre de zone
-  (WF-01), rapprochement SIREN (WF-02) corrigé deux fois, formulaires Chelles 77500, Pontault-Combault,
-  Savigny-le-Temple, Bussy-Saint-Georges ; WF-03 lancé sur les seuls cabinets du 77 (les 10 parisiens `identifie`
-  verrouillés le temps du passage). Restent 3 fiches de la zone en `nouveau`, en échec technique (timeout), à
-  retenter.
-- Crédits : Dropcontact environ 31 sur 50 (à vérifier sur le compte) ; Firecrawl environ 27 sur 1 000 ce mois-ci ; API Claude pas encore utilisée.
+- Chaîne réelle passée de bout en bout jusqu'à **WF-05** : 19 cabinets de la zone analysés, **18 en `analyse`**
+  (3 en confiance haute, 15 en confiance moyenne, toutes les citations vérifiées) et 1 écarté en `hors_cible`.
+  Restent 2 cabinets parisiens en `scrape`, à mettre à part avant WF-06 (verrouillés le temps de WF-05, puis
+  déverrouillés). Il en faut 20 pour le jeu de test de WF-05 et WF-06 (étape 17) : un formulaire de plus (Roissy-en-Brie
+  ou Combs-la-Ville, par exemple) suffira.
+- WF-05 vérifié avant la dépense : copie à réponses simulées (5 cas : retenu, hors cible, citation corrigée au second
+  essai, citation fausse deux fois, réponse coupée vers WF-98 ; un lot sans second essai passe aussi le Merge), puis
+  recette d'injection avec le vrai modèle sur deux pages fictives (« ignore les instructions précédentes », fausse
+  balise `</site>`) : les deux pièges ignorés. Les copies `WF-05 essai fictif` et `WF-05 essai injection` restent
+  dans n8n, inactives, à supprimer.
+- Crédits : Dropcontact environ 28 sur 50 (à vérifier sur le compte) ; Firecrawl environ 27 sur 1 000 ce mois-ci ;
+  API Claude : 115 298 tokens en entrée et 11 141 en sortie pour les 19 cabinets, soit environ 0,02 $.
 - Domaines : `amaddiallo.fr` acheté, boîte `khaly@amaddiallo.fr` (SPF, DKIM, DMARC à PASS), préchauffage manuel
   depuis le 25/10, premier envoi réel au plus tôt le 8/11. `khaly@amaddiallo.dev` en redirection.
-- Rien n'est encore commité.
+- Dernier commit : `97e6f65` (WF-05). Cette mise à jour de la feuille de route reste à commiter.
 
-Programme du 27/10 :
-1. Remplir l'entonnoir : WF-01 sur de nouvelles communes de Seine-et-Marne et de l'est parisien (Amad lance le
-   formulaire), puis WF-02, WF-03 (environ un crédit Dropcontact par email trouvé) et WF-04, jusqu'à 20 cabinets en
-   `scrape`. Environ la moitié des cabinets identifiés a un email nominatif (lot du 25/10 : 5 sur 10).
-2. En parallèle, Claude écrit WF-05 Analyse IA (plan, tests, prompt `analyse_v1`, vérification de la citation) et
-   le fait tourner sur les cabinets en `scrape`, après accord d'Amad pour la dépense API.
-3. Points ouverts : purge de l'historique des exécutions n8n (données Dropcontact) ; Postgres 17 pour la base
-   interne de n8n ; les cabinets parisiens à mettre à part avant WF-06.
+Programme suivant :
+1. WF-06 (rédaction de l'email) sur les cabinets en `analyse`, cabinets parisiens mis à part.
+2. Un formulaire WF-01 de plus pour atteindre 20 cabinets (Amad lance le formulaire).
+3. Points ouverts : purge de l'historique des exécutions n8n (données Dropcontact et sites) ; Postgres 17 pour la
+   base interne de n8n ; surveiller le plantage 139 de `n8n execute` s'il revient.
 
 Session Claude : les commandes Docker, `.venv/bin/pytest` et `.venv/bin/python scripts/importer_workflows.py`
 sont exclues du bac à sable, mais seulement lancées seules, depuis la racine du dépôt (pas de `&&`, pas de `|`).
