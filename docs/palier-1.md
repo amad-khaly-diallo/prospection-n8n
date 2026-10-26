@@ -79,7 +79,7 @@ sont exclues du bac à sable, mais seulement lancées seules, depuis la racine d
 | 14 | WF-03 Email : écrit et testé hors ligne le 22/10 (plan `docs/plans/2026-10-22-wf03-email.md`). Compte et credential Dropcontact créés le 25/10. Importé le 25/10 ; essai dans n8n sur une copie à données fictives (base, Dropcontact et WF-98 remplacés), les quatre cas passent. Premier lot réel le 25/10, avec l'accord d'Amad : 10 prospects, 5 crédits consommés (45 restants), 5 sans email, 5 emails nominatifs écartés à tort (qualification en français, voir le plan, section 6). Corrigé, testé, réimporté. Reste : reprendre ces 5 prospects | En partie | Claude ; Amad décide de la reprise |
 | 15 | WF-04 Scraping : écrit le 25/10 (plan `docs/plans/2026-10-25-wf04-scraping.md`). 412 tests passés, schéma recollé dans Supabase par Amad. Importé ; essai dans n8n sur une copie à données fictives : site normal, site injoignable, site presque vide, tous conformes. Premier lot réel le 25/10 sur les 5 emails trouvés : 4 `scrape`, 1 `contenu_insuffisant` (domaine repris par un site de spam). Choix des pages et assemblage améliorés après ce lot (plan, section 5), 431 tests passés, réimporté. Les 4 cabinets lus par l'ancienne version, remis en `email_ok` et relus le 26/10 : 4 `scrape`, 2 ou 3 pages chacun, environ 5 000 caractères par page | Fait | Claude |
 | 16 | Domaine secondaire `amaddiallo.fr` et boîte, SPF, DKIM, DMARC, début du préchauffage | Avancé au 23/10 | Amad (achat), Claude (valeurs DNS et contrôle) |
-| 17 | Jeu de test de 20 sites, WF-05 et WF-06, itérations sur les prompts | À faire | Claude |
+| 17 | Jeu de test de 20 sites, WF-05 et WF-06, itérations sur les prompts. WF-05 Analyse IA écrit et testé hors ligne le 26/10 (plan `docs/plans/2026-10-26-wf05-analyse.md`, prompt `prompts/analyse_v1.md`, `claude-haiku-5-5`, environ 0,002 € par cabinet), 548 tests passés ; `enregistrer_analyse` ajoutée au schéma, à recoller dans Supabase ; credential `Claude` à créer ; ni importé ni lancé | En partie | Claude ; Amad (credential, schéma, accord pour la dépense) |
 | 18 | Tunnel Cloudflare et WF-07 Validation Telegram | À faire | Claude, Amad pour le compte Cloudflare |
 | 19 | Démo filmée de deux minutes (interface Factur-X) | À faire | Amad filme, Claude prépare le déroulé |
 | 20 | 20 brouillons validés : condition du palier 1 | À faire | Amad juge |
@@ -111,6 +111,7 @@ Les workflows exportés relient leurs credentials par nom. Il faut les créer da
 | `Supabase` | Postgres | Chaîne du pooler Supabase en mode session (port 5432), utilisateur `postgres`, SSL activé |
 | `Telegram` | Telegram API | Jeton du bot donné par BotFather |
 | `Dropcontact` | Header Auth | Nom `X-Access-Token`, valeur : la clé API Dropcontact |
+| `Claude` | Header Auth | Nom `x-api-key`, valeur : la clé API de la Console Claude (WF-05) |
 
 `TELEGRAM_CHAT_ID` se renseigne dans `.env`, puis `docker compose up -d` pour le prendre en compte.
 

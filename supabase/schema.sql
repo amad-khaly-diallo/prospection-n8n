@@ -294,6 +294,59 @@ begin
   return v_statut;
 end $$;
 
+-- résultat de l'analyse IA, appelé par WF-05 pour chaque prospect du lot (ajout du 26/10).
+-- p_analyse : réponse du modèle vérifiée par le workflow (pertinent, activite, opportunite, citation, confiance,
+-- raison_non_pertinent) plus citation_verifiee, modele, prompt_version, tokens_entree, tokens_sortie.
+-- Sans raison : analyse, seulement pour un cabinet pertinent, de confiance haute ou moyenne, à citation vérifiée.
+-- Avec raison (hors_cible ou citation_non_verifiee) : ecarte. Dans les deux cas l'analyse est gardée dans analyses :
+-- elle sert au jeu de test des prompts (cahier, section 5) et ne contient aucune donnée personnelle.
+create or replace function enregistrer_analyse(p_prospect uuid, p_analyse jsonb, p_raison text)
+returns text language plpgsql set search_path = public as $$
+declare
+  v_confiance text := p_analyse->>'confiance';
+  v_statut text;
+begin
+  if p_raison is not null and p_raison not in ('hors_cible', 'citation_non_verifiee') then
+    raise exception 'raison étrangère à WF-05 : %', p_raison;
+  end if;
+  if v_confiance is not null and v_confiance not in ('haute', 'moyenne', 'basse') then
+    raise exception 'confiance hors liste : %', v_confiance;
+  end if;
+  if p_raison is null and not (
+      coalesce((p_analyse->>'pertinent')::boolean, false)
+      and v_confiance in ('haute', 'moyenne')
+      and coalesce((p_analyse->>'citation_verifiee')::boolean, false)
+      and coalesce(trim(p_analyse->>'citation'), '') <> ''
+      and coalesce(trim(p_analyse->>'activite'), '') <> ''
+      and coalesce(trim(p_analyse->>'opportunite'), '') <> '') then
+    raise exception 'analyse incomplète ou non vérifiée pour le prospect %', p_prospect;
+  end if;
+
+  update prospects set
+    statut = case when p_raison is null then 'analyse' else 'ecarte' end,
+    raison_ecart = p_raison,
+    verrou_at = null,
+    derniere_erreur = null
+  where id = p_prospect and statut = 'scrape'
+  returning statut into v_statut;
+
+  if v_statut is not null then
+    update analyses set
+      pertinent = (p_analyse->>'pertinent')::boolean,
+      activite = p_analyse->>'activite',
+      opportunite = p_analyse->>'opportunite',
+      citation = p_analyse->>'citation',
+      citation_verifiee = coalesce((p_analyse->>'citation_verifiee')::boolean, false),
+      confiance = v_confiance,
+      modele = p_analyse->>'modele',
+      prompt_version = p_analyse->>'prompt_version',
+      tokens_entree = (p_analyse->>'tokens_entree')::int,
+      tokens_sortie = (p_analyse->>'tokens_sortie')::int
+    where prospect_id = p_prospect;
+  end if;
+  return v_statut;
+end $$;
+
 -- avant l'appel Dropcontact (WF-03) : un prospect dont le domaine est dans desinscriptions est écarté en
 -- deja_desinscrit, sans que ses données partent chez un tiers. Rend les autres prospects identifiés du lot.
 create or replace function filtrer_desinscrits(p_ids text)
@@ -348,5 +401,5 @@ revoke all on campagnes, prospects, analyses, messages, desinscriptions, eveneme
 revoke all on function reserver_lot(text, int), maj_updated_at(), echec_prospect(uuid, text, text),
   inserer_fiches(uuid, jsonb), enregistrer_identification(uuid, text, text, text, text),
   enregistrer_email(uuid, text, text), liberer_prospects(text, text, text), filtrer_desinscrits(text),
-  enregistrer_scraping(uuid, text, text)
+  enregistrer_scraping(uuid, text, text), enregistrer_analyse(uuid, jsonb, text)
   from public, anon, authenticated;
