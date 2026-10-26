@@ -104,6 +104,54 @@ def test_champs_absents_mis_a_null():
     assert (fiche["nom_entreprise"], fiche["telephone"], fiche["code_postal"], fiche["ville"]) == ("Cabinet", None, None, None)
 
 
+# --- Zone : 77, 93 et 94 (la commune du formulaire n'est qu'une indication pour Google Maps) --------------------
+
+def test_prefixes_de_zone_en_constante():
+    """La zone se règle en tête du nœud, sans toucher au reste du code."""
+    assert "const PREFIXES_ZONE = ['77', '93', '94'];" in _noeud("Normaliser les fiches")["parameters"]["jsCode"]
+
+
+@pytest.mark.parametrize("code_postal", ["77100", "77000", "93100", "94300", "77105"])
+def test_dans_la_zone_garde(code_postal):
+    (fiche,) = _normaliser([_apify(1, postalCode=code_postal, city="Ville fictive")])["fiches"]
+    assert (fiche["code_postal"], fiche["raison_ecart"]) == (code_postal, None)
+
+
+@pytest.mark.parametrize("code_postal", ["75011", "75001", "91300", "60100"])
+def test_hors_zone_ecarte(code_postal):
+    """Essai du 23/10 : 28 fiches sur 71 à Paris pour une recherche sur une commune du 77."""
+    (fiche,) = _normaliser([_apify(1, postalCode=code_postal, city="Ville fictive")])["fiches"]
+    assert (fiche["code_postal"], fiche["raison_ecart"]) == (code_postal, "hors_zone")
+
+
+def test_hors_zone_prime_sur_sans_site_et_fermee():
+    """Hors zone, on ne le reprendra jamais : c'est la raison la plus forte."""
+    (fiche,) = _normaliser([_apify(1, postalCode="75011", website=None, permanentlyClosed=True)])["fiches"]
+    assert fiche["raison_ecart"] == "hors_zone"
+
+
+@pytest.mark.parametrize("adresse, code_postal, raison", [
+    ("3 Rue Fictive, 93100 Ville Fictive, France", "93100", None),
+    ("12 Avenue Imaginaire, 75011 Paris, France", "75011", "hors_zone"),
+    ("10000 Route Fictive, 77100 Ville Fictive", "77100", None),  # le dernier nombre de 5 chiffres est le code postal
+])
+def test_code_postal_lu_dans_l_adresse_quand_il_manque(adresse, code_postal, raison):
+    (fiche,) = _normaliser([_apify(1, postalCode=None, address=adresse)])["fiches"]
+    assert (fiche["code_postal"], fiche["raison_ecart"]) == (code_postal, raison)
+
+
+@pytest.mark.parametrize("champs", [{"postalCode": None}, {"postalCode": "", "address": "Rue sans code, France"}])
+def test_code_postal_introuvable_fiche_gardee(champs):
+    """Sans code postal, on ne sait pas : la fiche passe, WF-02 la lira comme les autres."""
+    (fiche,) = _normaliser([_apify(1, **champs)])["fiches"]
+    assert (fiche["code_postal"], fiche["raison_ecart"]) == (None, None)
+
+
+def test_code_postal_numerique_accepte():
+    (fiche,) = _normaliser([_apify(1, postalCode=94300)])["fiches"]
+    assert (fiche["code_postal"], fiche["raison_ecart"]) == ("94300", None)
+
+
 # --- Branchements et réglages ----------------------------------------------------------------------------------
 
 def _suivants(nom):

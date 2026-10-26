@@ -150,16 +150,21 @@ def test_premier_siren_valide_retenu():
 
 def test_sortie_prepare_le_plan_b():
     sortie = _siren("rien")
-    assert sortie == {"prospect_id": "p-1", "siren": None, "nom_recherche": "Cabinet Fictif", "code_postal": "77100"}
+    assert sortie == {"prospect_id": "p-1", "siren": None, "nom_recherche": "Fictif", "code_postal": "77100"}
 
 
 @pytest.mark.parametrize("nom, attendu", [
-    ("Cabinet Fictif - Expert-comptable à Meaux", "Cabinet Fictif"),
-    ("Fictif Conseil, Cabinet Comptable Meaux (77)", "Fictif Conseil"),
-    ("Fictif Audit | Expertise comptable", "Fictif Audit"),
-    ("Cabinet d'Expertise Comptable Fictif", "Cabinet d'Expertise Comptable Fictif"),
+    ("Cabinet Fictif - Expert-comptable à Meaux", "Fictif"),
+    ("Fictif Conseil, Cabinet Comptable Meaux (77)", "Fictif"),
+    ("Fictif Audit | Expertise comptable", "Fictif"),
+    ("Cabinet d'Expertise Comptable Fictif", "Fictif"),
+    ("SARL Fictif & Associés", "Fictif"),
+    ("Expert-Comptable Fictif-Durand", "Fictif Durand"),
+    ("Cabinet Comptable", "Cabinet Comptable"),  # rien de distinctif : le nom entier, faute de mieux
 ])
 def test_nom_de_recherche_nettoye(nom, attendu):
+    """L'API cherche tous les mots de q (essai du 26/10 : un mot absent du nom légal, et plus aucun résultat).
+    On ne garde donc que les mots distinctifs : ni « cabinet », ni « expertise comptable », ni forme juridique."""
     sortie = executer_par_item(_code("Extraire le SIREN"), {"data": {"markdown": ""}},
                                {"Réserver un lot": {**PROSPECT, "nom_entreprise": nom}})
     assert sortie["nom_recherche"] == attendu
@@ -190,8 +195,10 @@ def test_page_vide_ou_erreur_firecrawl():
 
 # --- Choisir l'entreprise et le dirigeant ----------------------------------------------------------------------
 
-def _entreprise(siren="123456782", etat="A", dirigeants=None, naf="69.20Z"):
-    return {"siren": siren, "nom_complet": "CABINET FICTIF", "etat_administratif": etat, "activite_principale": naf,
+def _entreprise(siren="123456782", etat="A", dirigeants=None, naf="69.20Z", nom="CABINET FICTIF", cp=None,
+                etablissements=None):
+    return {"siren": siren, "nom_complet": nom, "etat_administratif": etat, "activite_principale": naf,
+            "siege": {"code_postal": cp or "75001"}, "matching_etablissements": etablissements or [],
             "dirigeants": dirigeants if dirigeants is not None else [
                 {"type_dirigeant": "personne morale", "siren": "111111118", "denomination": "HOLDING FICTIVE"},
                 {"type_dirigeant": "personne physique", "nom": "MARTIN-DURAND", "prenoms": "JEANNE MARIE",
@@ -199,8 +206,8 @@ def _entreprise(siren="123456782", etat="A", dirigeants=None, naf="69.20Z"):
             ]}
 
 
-def _choisir(resultats, siren="123456782"):
-    demande = {"prospect_id": "p-1", "siren": siren, "nom_recherche": "Cabinet Fictif", "code_postal": "77100"}
+def _choisir(resultats, siren="123456782", nom="Fictif"):
+    demande = {"prospect_id": "p-1", "siren": siren, "nom_recherche": nom, "code_postal": "77100"}
     return executer_par_item(_code("Choisir l'entreprise et le dirigeant"), {"results": resultats},
                              {"Extraire le SIREN": demande})
 
@@ -257,6 +264,75 @@ def test_plan_b_ne_compte_que_les_cabinets_comptables():
 
 def test_aucun_resultat():
     assert _choisir([])["raison_ecart"] == "siren_introuvable"
+
+
+# Plan B : départage par le nom puis par le code postal ; un seul gagnant net, sinon écart.
+
+def test_plan_b_departage_par_le_nom():
+    sortie = _choisir([_entreprise("111111118", nom="AUTRE CABINET COMPTABLE"), _entreprise()], siren=None)
+    assert (sortie["siren"], sortie["raison_ecart"]) == ("123456782", None)
+
+
+def test_plan_b_nom_normalise_casse_accents_forme_juridique():
+    sortie = _choisir([_entreprise("111111118", nom="AUTRE"), _entreprise(nom="SARL FICTIF ETUDES (FICTIF ETUDES)")],
+                      siren=None, nom="Fictif Études")
+    assert sortie["siren"] == "123456782"
+
+
+def test_plan_b_nom_commercial_de_l_etablissement():
+    etablissements = [{"code_postal": "77100", "liste_enseignes": ["FICTIF"], "nom_commercial": None}]
+    sortie = _choisir([_entreprise("111111118", nom="AUTRE"), _entreprise(nom="SELARL XYZ", etablissements=etablissements)],
+                      siren=None)
+    assert sortie["siren"] == "123456782"
+
+
+def test_plan_b_nom_du_dirigeant():
+    """« Cabinet Jeanne Martin-Durand » : l'API trouve aussi par le nom des dirigeants."""
+    autre = _entreprise("111111118", nom="AUTRE", dirigeants=[
+        {"type_dirigeant": "personne physique", "nom": "MARTIN", "prenoms": "PAUL", "qualite": "Gérant"}])
+    sortie = _choisir([autre, _entreprise(nom="SELARL XYZ")], siren=None, nom="Jeanne Martin-Durand")
+    assert sortie["siren"] == "123456782"
+
+
+def test_plan_b_nom_colle():
+    sortie = _choisir([_entreprise(nom="WELINKFICTIF"), _entreprise("111111118", nom="AUTRE")], siren=None,
+                      nom="We Link Fictif")
+    assert sortie["siren"] == "123456782"
+
+
+def test_plan_b_deux_noms_concordants_departages_par_code_postal():
+    sortie = _choisir([_entreprise("111111118", nom="FICTIF CONSEIL", cp="94000"), _entreprise(nom="FICTIF", cp="77100")],
+                      siren=None)
+    assert (sortie["siren"], sortie["raison_ecart"]) == ("123456782", None)
+
+
+def test_plan_b_code_postal_d_un_etablissement_secondaire():
+    etablissements = [{"code_postal": "77100", "liste_enseignes": None}]
+    sortie = _choisir([_entreprise("111111118", nom="FICTIF AUDIT"), _entreprise(nom="FICTIF", etablissements=etablissements)],
+                      siren=None)
+    assert sortie["siren"] == "123456782"
+
+
+def test_plan_b_deux_homonymes_dans_le_meme_code_postal_ecartes():
+    sortie = _choisir([_entreprise("111111118", nom="FICTIF CONSEIL", cp="77100"), _entreprise(nom="FICTIF", cp="77100")],
+                      siren=None)
+    assert (sortie["siren"], sortie["raison_ecart"]) == (None, "siren_introuvable")
+
+
+def test_plan_b_nom_partiel_ne_suffit_pas():
+    sortie = _choisir([_entreprise("111111118", nom="FICTIF"), _entreprise(nom="DURAND CONSEIL")], siren=None,
+                      nom="Fictif Durand")
+    assert sortie["raison_ecart"] == "siren_introuvable"
+
+
+def test_plan_b_resultat_unique_sans_nom_concordant_ecarte():
+    """Résultat unique mais d'un autre nom (vu le 21/10 : un site rapproché d'un cabinet au nom sans rapport)."""
+    sortie = _choisir([_entreprise(nom="AUTRE CABINET")], siren=None)
+    assert (sortie["siren"], sortie["raison_ecart"]) == (None, "siren_introuvable")
+
+
+def test_plan_b_mot_contenu_dans_un_autre_ne_compte_pas():
+    assert _choisir([_entreprise(nom="FICTIFOR")], siren=None)["raison_ecart"] == "siren_introuvable"
 
 
 # --- Bilan du lot ----------------------------------------------------------------------------------------------
@@ -325,6 +401,8 @@ def test_recherche_entreprises_siren_ou_nom_et_code_postal():
     url = n["parameters"]["url"]
     assert url.startswith("={{ 'https://recherche-entreprises.api.gouv.fr/search?")
     assert "encodeURIComponent" in url and "code_postal" in url and "$json.siren" in url
+    # plan B : seuls les cabinets comptables, pour qu'un homonyme d'un autre métier n'occupe pas la page de résultats
+    assert "activite_principale=69.20Z" in url
     assert "credentials" not in n  # API publique, sans clé
     assert n["parameters"]["options"]["batching"]["batch"]["batchInterval"] >= 150  # 7 requêtes par seconde au plus
 

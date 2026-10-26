@@ -47,12 +47,13 @@ alter table prospects add column if not exists echec_at timestamptz;
 
 -- Recréée à chaque passage pour qu'un ajout à la liste atteigne aussi une base existante.
 -- doublon_siren (ajout du 21/10) : deux sites du même SIREN, l'entreprise n'est contactée qu'une fois.
+-- hors_zone (ajout du 26/10) : code postal hors 77, 93 et 94, écarté par WF-01 et gardé pour ne pas le ressortir.
 alter table prospects drop constraint if exists prospects_raison_ecart_check;
 alter table prospects add constraint prospects_raison_ecart_check check (raison_ecart in (
   'sans_site','siren_introuvable','entreprise_fermee','dirigeant_personne_morale',
   'email_introuvable','email_non_nominatif','deja_desinscrit','site_inaccessible',
   'contenu_insuffisant','hors_cible','citation_non_verifiee','controle_redaction',
-  'rejete_humain','rebond','erreur_technique','doublon_siren'));
+  'rejete_humain','rebond','erreur_technique','doublon_siren','hors_zone'));
 
 create table if not exists analyses (
   prospect_id uuid primary key references prospects(id) on delete cascade,

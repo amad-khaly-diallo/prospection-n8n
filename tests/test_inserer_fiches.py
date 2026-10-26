@@ -59,6 +59,14 @@ def test_entreprise_fermee_ecartee(conn, campagne):
     assert conn.execute("select statut, raison_ecart from prospects").fetchone() == ("ecarte", "entreprise_fermee")
 
 
+def test_hors_zone_garde_en_ecarte_pour_ne_pas_le_ressortir(conn, campagne):
+    fiche = _fiche(1, code_postal="75011", ville="Ville fictive", raison_ecart="hors_zone")
+    assert _inserer(conn, campagne, [fiche]) == (1, 1, 0, 1)
+    assert conn.execute("select statut, raison_ecart, code_postal from prospects").fetchone() == (
+        "ecarte", "hors_zone", "75011")
+    assert _inserer(conn, campagne, [fiche]) == (1, 0, 1, 0)
+
+
 def test_fiche_sans_place_id_ni_domaine_ignoree(conn, campagne):
     assert _inserer(conn, campagne, [_fiche(1, place_id=None, domaine=None, site_url=None,
                                             raison_ecart="sans_site")]) == (1, 0, 1, 0)

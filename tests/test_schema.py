@@ -11,6 +11,7 @@ RAISONS_ECART = (
     "email_non_nominatif", "deja_desinscrit", "site_inaccessible", "contenu_insuffisant", "hors_cible",
     "citation_non_verifiee", "controle_redaction", "rejete_humain", "rebond", "erreur_technique",
     "doublon_siren",  # ajout du 21/10 : une entreprise jamais contactée deux fois
+    "hors_zone",  # ajout du 26/10 : code postal hors 77, 93 et 94, écarté par WF-01
 )
 
 
@@ -209,4 +210,4 @@ def test_contrainte_raison_ecart_mise_a_jour_sur_une_base_existante(base):
         c.execute(SCHEMA.read_text(encoding="utf-8"))
         definition = c.execute("select pg_get_constraintdef(oid) from pg_constraint "
                                "where conname = 'prospects_raison_ecart_check'").fetchone()[0]
-    assert "doublon_siren" in definition
+    assert "doublon_siren" in definition and "hors_zone" in definition

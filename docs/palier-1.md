@@ -34,6 +34,27 @@ et la démo Factur-X de deux minutes prête. Dépense du palier : moins de 10 �
   juillet 2026), Zimbra Starter à 0,36 € TTC par mois et par compte (page OVHcloud). Environ 15 € la première
   année pour les deux boîtes et le domaine.
 
+## Où on s'est arrêté (26/10/2026, à reprendre le 27/10)
+
+- Chaîne réelle passée de bout en bout jusqu'à WF-04 : **4 cabinets en `scrape`**, prêts pour WF-05. Il en faut 20
+  pour le jeu de test de WF-05 et WF-06 (étape 17).
+- Crédits : Dropcontact 45 sur 50 ; Firecrawl environ 27 sur 1 000 ce mois-ci ; API Claude pas encore utilisée.
+- Domaines : `amaddiallo.fr` acheté, boîte `khaly@amaddiallo.fr` (SPF, DKIM, DMARC à PASS), préchauffage manuel
+  depuis le 25/10, premier envoi réel au plus tôt le 8/11. `khaly@amaddiallo.dev` en redirection.
+- Rien n'est encore commité.
+
+Programme du 27/10 :
+1. Remplir l'entonnoir : WF-01 sur de nouvelles communes de Seine-et-Marne et de l'est parisien (Amad lance le
+   formulaire), puis WF-02, WF-03 (environ un crédit Dropcontact par email trouvé) et WF-04, jusqu'à 20 cabinets en
+   `scrape`. Environ la moitié des cabinets identifiés a un email nominatif (lot du 25/10 : 5 sur 10).
+2. En parallèle, Claude écrit WF-05 Analyse IA (plan, tests, prompt `analyse_v1`, vérification de la citation) et
+   le fait tourner sur les cabinets en `scrape`, après accord d'Amad pour la dépense API.
+3. Points ouverts : purge de l'historique des exécutions n8n (données Dropcontact) ; Postgres 17 pour la base
+   interne de n8n ; les cabinets parisiens à mettre à part avant WF-06.
+
+Session Claude : les commandes Docker, `.venv/bin/pytest` et `.venv/bin/python scripts/importer_workflows.py`
+sont exclues du bac à sable, mais seulement lancées seules, depuis la racine du dépôt (pas de `&&`, pas de `|`).
+
 ## État au 21 octobre 2026
 
 | # | Étape | État | Qui |
@@ -52,7 +73,7 @@ et la démo Factur-X de deux minutes prête. Dépense du palier : moins de 10 �
 | 12 | WF-01 Sourcing : écrit, testé, publié. Recette « aucun doublon » passée le 21/10 (Meaux, 5 fiches, deux fois : les 3 fiches communes ignorées, 2 nouvelles car Google Maps a varié). 7 prospects en base. Reste : atteindre 30 cabinets | En partie | Amad lance le formulaire |
 | 13 | WF-02 Identification : passé le 21/10 sur les 30 cabinets. Après les trois séries de corrections, repassé sur les 20 cabinets remis en attente : 5 identifiés de plus (tous en NAF 69.20Z), 9 « SIREN introuvable », 1 hors cible ; 5 sites en maintenance en attente de nouvelle tentative | En partie | Claude |
 | 14 | WF-03 Email : écrit et testé hors ligne le 22/10 (plan `docs/plans/2026-10-22-wf03-email.md`). Compte et credential Dropcontact créés le 25/10. Importé le 25/10 ; essai dans n8n sur une copie à données fictives (base, Dropcontact et WF-98 remplacés), les quatre cas passent. Premier lot réel le 25/10, avec l'accord d'Amad : 10 prospects, 5 crédits consommés (45 restants), 5 sans email, 5 emails nominatifs écartés à tort (qualification en français, voir le plan, section 6). Corrigé, testé, réimporté. Reste : reprendre ces 5 prospects | En partie | Claude ; Amad décide de la reprise |
-| 15 | WF-04 Scraping : écrit le 25/10 (plan `docs/plans/2026-10-25-wf04-scraping.md`). 412 tests passés, schéma recollé dans Supabase par Amad. Importé ; essai dans n8n sur une copie à données fictives : site normal, site injoignable, site presque vide, tous conformes. Premier lot réel le 25/10 sur les 5 emails trouvés : 4 `scrape`, 1 `contenu_insuffisant` (domaine repris par un site de spam). Choix des pages et assemblage améliorés après ce lot (plan, section 5), 431 tests passés, réimporté | Fait, sous réserve de repasser les 4 cabinets déjà lus | Claude |
+| 15 | WF-04 Scraping : écrit le 25/10 (plan `docs/plans/2026-10-25-wf04-scraping.md`). 412 tests passés, schéma recollé dans Supabase par Amad. Importé ; essai dans n8n sur une copie à données fictives : site normal, site injoignable, site presque vide, tous conformes. Premier lot réel le 25/10 sur les 5 emails trouvés : 4 `scrape`, 1 `contenu_insuffisant` (domaine repris par un site de spam). Choix des pages et assemblage améliorés après ce lot (plan, section 5), 431 tests passés, réimporté. Les 4 cabinets lus par l'ancienne version, remis en `email_ok` et relus le 26/10 : 4 `scrape`, 2 ou 3 pages chacun, environ 5 000 caractères par page | Fait | Claude |
 | 16 | Domaine secondaire `amaddiallo.fr` et boîte, SPF, DKIM, DMARC, début du préchauffage | Avancé au 23/10 | Amad (achat), Claude (valeurs DNS et contrôle) |
 | 17 | Jeu de test de 20 sites, WF-05 et WF-06, itérations sur les prompts | À faire | Claude |
 | 18 | Tunnel Cloudflare et WF-07 Validation Telegram | À faire | Claude, Amad pour le compte Cloudflare |
@@ -138,6 +159,7 @@ Essais du 25/10 sur WF-03 et WF-04 (copies à données fictives, lancées par `n
 - Une fiche sans site est gardée en `ecarte` / `sans_site`, avec le domaine fictif `sans-site.<place_id>` (la colonne
   `domaine` est obligatoire et unique). Un établissement fermé définitivement est écarté en `entreprise_fermee`.
 - L'appel Apify n'envoie pas son erreur à WF-98 : il ne concerne aucun prospect. Une panne remonte à WF-99.
+- Zone (26/10) : code postal (`postalCode` d'Apify, sinon lu dans `address`) commençant par 77, 93 ou 94 (constante `PREFIXES_ZONE` du nœud « Normaliser les fiches ») ; sinon `ecarte` / `hors_zone`, prioritaire sur les autres raisons. Sans code postal, la fiche est gardée.
 - Limite connue : un site hébergé sous un sous-chemin (par exemple `x.wixsite.com/cabinet`) est réduit à son hôte.
 - Google Maps ne rend pas toujours les mêmes résultats pour une même recherche limitée à N fiches : une relance
   peut ajouter des cabinets nouveaux sans qu'il y ait doublon (constaté le 21/10).
@@ -151,6 +173,10 @@ Essais du 25/10 sur WF-03 et WF-04 (copies à données fictives, lancées par `n
   clé n'est jamais pris, pour ne pas confondre avec un téléphone ou un capital.
 - Plan B sans SIREN : recherche par nom (sans l'accroche Google, « Cabinet X - Expert-comptable à Meaux » donne
   « Cabinet X ») et code postal ; retenu seulement si le résultat est unique.
+  Revu le 26/10 (9 fiches sur 71 en `siren_introuvable`) : l'API exige tous les mots de `q`, on n'envoie donc que les
+  mots distinctifs (sans « cabinet », « expertise comptable », forme juridique), filtrés par `activite_principale=69.20Z`
+  et code postal ; un cabinet n'est retenu que si son nom (dénomination, enseigne ou dirigeant) contient tous ces mots,
+  départagé au besoin par un établissement dans le code postal ; un seul gagnant, sinon écart.
 - Écart avec le cahier : raison `doublon_siren`. Deux sites d'un même SIREN ne donnent qu'un prospect (indicateur
   « Entreprise contactée deux fois : 0 »). La contrainte de `raison_ecart` est recréée à chaque passage du schéma pour
   atteindre aussi la base Supabase existante.
