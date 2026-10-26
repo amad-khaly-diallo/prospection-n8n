@@ -335,6 +335,44 @@ def test_plan_b_mot_contenu_dans_un_autre_ne_compte_pas():
     assert _choisir([_entreprise(nom="FICTIFOR")], siren=None)["raison_ecart"] == "siren_introuvable"
 
 
+# Forme réelle d'un résultat de l'API Recherche d'entreprises (champs relevés le 26/10, valeurs fictives).
+def _resultat_api(siren="123456782", nom="FICTIF CONSEIL", sigle=None, enseignes=None, etat="A"):
+    etablissement = {"siret": siren + "00011", "code_postal": "77100", "libelle_commune": "MEAUX",
+                     "adresse": "1 RUE DE LA GARE 77100 MEAUX", "nom_commercial": None, "liste_enseignes": enseignes,
+                     "etat_administratif": etat, "est_siege": True, "activite_principale": "69.20Z"}
+    return {"siren": siren, "nom_complet": f"{nom} ({sigle})" if sigle else nom, "nom_raison_sociale": nom,
+            "sigle": sigle, "etat_administratif": etat, "activite_principale": "69.20Z", "siege": etablissement,
+            "matching_etablissements": [etablissement], "nombre_etablissements": 1,
+            "dirigeants": [{"type_dirigeant": "personne physique", "nom": "MARTIN", "prenoms": "JEANNE",
+                            "qualite": "Gérant"}]}
+
+
+def test_plan_b_ville_du_nom_google_trouvee_dans_l_adresse():
+    """Essai du 26/10 : « Fictif Meaux » sur Google Maps. L'API trouve le cabinet parce que « Meaux » est dans son
+    adresse, mais le nom légal ne contient que « FICTIF » : le cabinet était écarté (3 fiches sur 14)."""
+    sortie = _choisir([_resultat_api()], siren=None, nom="Fictif Meaux")
+    assert (sortie["siren"], sortie["raison_ecart"]) == ("123456782", None)
+
+
+def test_plan_b_ville_seule_ne_suffit_pas():
+    sortie = _choisir([_resultat_api(nom="AUTRE CABINET")], siren=None, nom="Fictif Meaux")
+    assert (sortie["siren"], sortie["raison_ecart"]) == (None, "siren_introuvable")
+
+
+def test_plan_b_mots_repartis_entre_sigle_et_enseigne():
+    """Essai du 26/10 : un mot dans le sigle, l'autre dans l'enseigne ; aucun nom seul ne les avait tous."""
+    sortie = _choisir([_resultat_api(nom="SOCIETE XYZ", sigle="FICTIF", enseignes=["DURAND EXPERTISE"])],
+                      siren=None, nom="Durand Fictif")
+    assert (sortie["siren"], sortie["raison_ecart"]) == ("123456782", None)
+
+
+def test_plan_b_homonymes_fermes_ignores():
+    """Essai du 26/10 : un cabinet actif et deux anciennes sociétés fermées du même nom, au même code postal."""
+    resultats = [_resultat_api("111111118", etat="C"), _resultat_api(), _resultat_api("222222226", etat="C")]
+    sortie = _choisir(resultats, siren=None)
+    assert (sortie["siren"], sortie["raison_ecart"]) == ("123456782", None)
+
+
 # --- Bilan du lot ----------------------------------------------------------------------------------------------
 
 def test_bilan_compte_identifies_et_ecartes():

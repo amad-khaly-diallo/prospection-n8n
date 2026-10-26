@@ -36,9 +36,13 @@ et la démo Factur-X de deux minutes prête. Dépense du palier : moins de 10 �
 
 ## Où on s'est arrêté (26/10/2026, à reprendre le 27/10)
 
-- Chaîne réelle passée de bout en bout jusqu'à WF-04 : **4 cabinets en `scrape`**, prêts pour WF-05. Il en faut 20
-  pour le jeu de test de WF-05 et WF-06 (étape 17).
-- Crédits : Dropcontact 45 sur 50 ; Firecrawl environ 27 sur 1 000 ce mois-ci ; API Claude pas encore utilisée.
+- Chaîne réelle passée de bout en bout jusqu'à WF-04 : **18 cabinets en `scrape`** (16 dans la zone, 2 à Paris),
+  prêts pour WF-05. Il en faut 20 pour le jeu de test de WF-05 et WF-06 (étape 17). Le 26/10 : filtre de zone
+  (WF-01), rapprochement SIREN (WF-02) corrigé deux fois, formulaires Chelles 77500, Pontault-Combault,
+  Savigny-le-Temple, Bussy-Saint-Georges ; WF-03 lancé sur les seuls cabinets du 77 (les 10 parisiens `identifie`
+  verrouillés le temps du passage). Restent 3 fiches de la zone en `nouveau`, en échec technique (timeout), à
+  retenter.
+- Crédits : Dropcontact environ 31 sur 50 (à vérifier sur le compte) ; Firecrawl environ 27 sur 1 000 ce mois-ci ; API Claude pas encore utilisée.
 - Domaines : `amaddiallo.fr` acheté, boîte `khaly@amaddiallo.fr` (SPF, DKIM, DMARC à PASS), préchauffage manuel
   depuis le 25/10, premier envoi réel au plus tôt le 8/11. `khaly@amaddiallo.dev` en redirection.
 - Rien n'est encore commité.
@@ -71,7 +75,7 @@ sont exclues du bac à sable, mais seulement lancées seules, depuis la racine d
 | 10 | Credentials n8n : `Supabase` (Postgres, certificat de Supabase vérifié) et `Telegram` faits ; Apify, Firecrawl, Claude au fil des workflows | En partie | Amad saisit |
 | 11 | WF-98 et WF-99 : écrits, testés, publiés. Essai réel du 21/10 : erreur volontaire, WF-99 en succès (Supabase et Telegram) ; WF-98 en succès | Fait | Claude |
 | 12 | WF-01 Sourcing : écrit, testé, publié. Recette « aucun doublon » passée le 21/10 (Meaux, 5 fiches, deux fois : les 3 fiches communes ignorées, 2 nouvelles car Google Maps a varié). 7 prospects en base. Reste : atteindre 30 cabinets | En partie | Amad lance le formulaire |
-| 13 | WF-02 Identification : passé le 21/10 sur les 30 cabinets. Après les trois séries de corrections, repassé sur les 20 cabinets remis en attente : 5 identifiés de plus (tous en NAF 69.20Z), 9 « SIREN introuvable », 1 hors cible ; 5 sites en maintenance en attente de nouvelle tentative | En partie | Claude |
+| 13 | WF-02 Identification : passé le 21/10 sur les 30 cabinets. Après les trois séries de corrections, repassé sur les 20 cabinets remis en attente : 5 identifiés de plus (tous en NAF 69.20Z), 9 « SIREN introuvable », 1 hors cible ; 5 sites en maintenance en attente de nouvelle tentative. Rapprochement par nom corrigé le 26/10, réimporté ; les 9 « SIREN introuvable » remis en `nouveau` (événement « reprise après correction » dans `evenements`), à repasser dans WF-02 | En partie | Claude |
 | 14 | WF-03 Email : écrit et testé hors ligne le 22/10 (plan `docs/plans/2026-10-22-wf03-email.md`). Compte et credential Dropcontact créés le 25/10. Importé le 25/10 ; essai dans n8n sur une copie à données fictives (base, Dropcontact et WF-98 remplacés), les quatre cas passent. Premier lot réel le 25/10, avec l'accord d'Amad : 10 prospects, 5 crédits consommés (45 restants), 5 sans email, 5 emails nominatifs écartés à tort (qualification en français, voir le plan, section 6). Corrigé, testé, réimporté. Reste : reprendre ces 5 prospects | En partie | Claude ; Amad décide de la reprise |
 | 15 | WF-04 Scraping : écrit le 25/10 (plan `docs/plans/2026-10-25-wf04-scraping.md`). 412 tests passés, schéma recollé dans Supabase par Amad. Importé ; essai dans n8n sur une copie à données fictives : site normal, site injoignable, site presque vide, tous conformes. Premier lot réel le 25/10 sur les 5 emails trouvés : 4 `scrape`, 1 `contenu_insuffisant` (domaine repris par un site de spam). Choix des pages et assemblage améliorés après ce lot (plan, section 5), 431 tests passés, réimporté. Les 4 cabinets lus par l'ancienne version, remis en `email_ok` et relus le 26/10 : 4 `scrape`, 2 ou 3 pages chacun, environ 5 000 caractères par page | Fait | Claude |
 | 16 | Domaine secondaire `amaddiallo.fr` et boîte, SPF, DKIM, DMARC, début du préchauffage | Avancé au 23/10 | Amad (achat), Claude (valeurs DNS et contrôle) |
@@ -177,6 +181,7 @@ Essais du 25/10 sur WF-03 et WF-04 (copies à données fictives, lancées par `n
   mots distinctifs (sans « cabinet », « expertise comptable », forme juridique), filtrés par `activite_principale=69.20Z`
   et code postal ; un cabinet n'est retenu que si son nom (dénomination, enseigne ou dirigeant) contient tous ces mots,
   départagé au besoin par un établissement dans le code postal ; un seul gagnant, sinon écart.
+  Corrigé le 26/10 après 14 écarts : un mot du nom Google trouvé dans l'adresse (la ville) compte, les mots peuvent se répartir entre sigle, dénomination et enseignes, et les homonymes fermés ne bloquent plus ; rejoué sur les réponses enregistrées, 5 fiches sur 14 retrouvent leur SIREN.
 - Écart avec le cahier : raison `doublon_siren`. Deux sites d'un même SIREN ne donnent qu'un prospect (indicateur
   « Entreprise contactée deux fois : 0 »). La contrainte de `raison_ecart` est recréée à chaque passage du schéma pour
   atteindre aussi la base Supabase existante.
