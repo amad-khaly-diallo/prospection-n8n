@@ -25,7 +25,11 @@ class Donnees:
             conn = psycopg.connect(self.dsn, connect_timeout=5, row_factory=dict_row)
         except psycopg.OperationalError as exc:
             # Le message de libpq ne contient jamais le mot de passe ; on n'en garde que la première ligne.
-            raise BaseIndisponible(str(exc).strip().splitlines()[0][:300] if str(exc).strip() else "") from exc
+            message = str(exc).strip().splitlines()[0][:300] if str(exc).strip() else ""
+            raise BaseIndisponible(message) from None
+        except psycopg.Error:
+            # URL mal formée : psycopg recopie l'URL entière, mot de passe compris. Ni message ni trace (relecture du 27/10).
+            raise BaseIndisponible("URL de connexion mal formée : vérifier INTERFACE_DATABASE_URL dans .env.") from None
         conn.read_only = True
         try:
             yield conn
@@ -49,7 +53,7 @@ class Donnees:
                     "(detail->>'tokens_sortie')::bigint as sortie from interface.evenements "
                     "where niveau = 'info' and detail ? 'tokens_entree'")],
                 "a_relire": c.execute("select id, prospect_id, objet, nom_entreprise, ville, updated_at "
-                                      "from interface.messages where decision = 'en_attente' "
+                                      "from interface.messages where decision = 'en_attente' and statut = 'brouillon' "
                                       "order by updated_at desc").fetchall(),
                 "evenements": c.execute("select * from interface.evenements order by created_at desc, id desc "
                                         "limit 12").fetchall(),

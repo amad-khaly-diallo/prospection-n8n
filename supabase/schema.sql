@@ -433,12 +433,16 @@ begin
   end if;
 
   if p_decision in ('valide', 'rejete') then
-    update messages set decision = p_decision, decide_at = now()
-    where id = p_message and decision = 'en_attente'
-    returning prospect_id into v_prospect;
+    -- Le prospect est verrouillé, et la décision ignorée s'il n'est plus « brouillon » : un clic sur un vieux
+    -- message ne valide pas un prospect désinscrit ou écarté pendant l'attente (relecture du 27/10).
+    select p.id into v_prospect
+    from messages m join prospects p on p.id = m.prospect_id
+    where m.id = p_message and m.decision = 'en_attente' and p.statut = 'brouillon'
+    for update of m, p;
     if v_prospect is null then
       return null;
     end if;
+    update messages set decision = p_decision, decide_at = now() where id = p_message;
     update prospects set
       statut = case when p_decision = 'valide' then 'valide' else 'ecarte' end,
       raison_ecart = case when p_decision = 'valide' then null else 'rejete_humain' end,

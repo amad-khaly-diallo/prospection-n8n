@@ -198,3 +198,15 @@ def test_enregistrement_de_la_decision():
 def test_aucun_envoi_d_email(fichier):
     types = {n["type"] for n in _wf(fichier)["nodes"]}
     assert not {"n8n-nodes-base.emailSend", "n8n-nodes-base.gmail"} & types
+
+
+def test_en_tete_trop_long_reste_sous_la_limite():
+    """Relecture du 27/10 : une citation ou un nom démesuré ne doit pas faire dépasser la limite de Telegram."""
+    sortie = _preparer({**MESSAGE, "citation": "c" * 5000, "nom_entreprise": "n" * 1000})
+    assert len(sortie["texte"]) <= 3800
+
+
+def test_coupe_sans_demi_emoji():
+    sortie = _preparer({**MESSAGE, "corps": "🙂" * 3000})
+    assert len(sortie["texte"]) <= 3800
+    sortie["texte"].encode("utf-8")  # un demi-caractère lèverait UnicodeEncodeError

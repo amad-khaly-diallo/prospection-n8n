@@ -132,7 +132,13 @@ def creer_app(dsn):
         d = donnees.messages()
         tous = d["messages"]
         decision = decision if decision in DECISIONS or decision == "tous" else "en_attente"
-        liste = tous if decision == "tous" else [m for m in tous if m["decision"] == decision]
+
+        def dans(m, cle):
+            # « À relire » : seulement les brouillons d'un prospect encore « brouillon » (un prospect écarté après
+            # trois échecs d'envoi garde un message en_attente qui ne sera plus jamais proposé).
+            return m["decision"] == cle and (cle != "en_attente" or m["statut"] == "brouillon")
+
+        liste = tous if decision == "tous" else [m for m in tous if dans(m, decision)]
         ident = _uuid(id)
         choisi = next((m for m in tous if str(m["id"]) == ident), None) if ident else None
         if choisi is None and liste:
@@ -140,7 +146,7 @@ def creer_app(dsn):
         position = next((i for i, m in enumerate(liste) if choisi and m["id"] == choisi["id"]), None)
         return page(request, "messages.html", {
             "messages": liste, "choisi": choisi, "campagne": d["campagne"], "decision": decision,
-            "decisions": DECISIONS, "effectifs": {k: sum(1 for m in tous if m["decision"] == k) for k in DECISIONS},
+            "decisions": DECISIONS, "effectifs": {k: sum(1 for m in tous if dans(m, k)) for k in DECISIONS},
             "total": len(tous), "position": position,
             "precedent": liste[position - 1] if position else None,
             "suivant": liste[position + 1] if position is not None and position + 1 < len(liste) else None,

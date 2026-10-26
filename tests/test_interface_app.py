@@ -194,3 +194,18 @@ def test_aucune_route_d_ecriture(client):
 
 def test_feuille_de_style(client):
     assert client.get("/static/style.css").status_code == 200
+
+
+def test_url_mal_formee_sans_fuite_du_mot_de_passe():
+    """Relecture du 27/10 : psycopg lève ProgrammingError avec l'URL entière, mot de passe compris."""
+    client = TestClient(creer_app("postgresql//interface_lecture:motdepassesecret@hote/base"))
+    html = _page(client, "/", 503)
+    assert "motdepassesecret" not in html
+
+
+def test_message_d_un_prospect_ecarte_n_est_plus_a_relire(client, donnees, conn):
+    """Relecture du 27/10 : au 3e échec d'envoi, le prospect est écarté mais son message reste en_attente."""
+    conn.execute("update prospects set statut = 'ecarte', raison_ecart = 'erreur_technique' where id = %s",
+                 (donnees["alpha"],))
+    assert "objet fictif du brouillon" not in _page(client, "/")
+    assert "Aucun brouillon" in _page(client, "/messages")

@@ -61,3 +61,9 @@ branchements, réglages du nœud Telegram, aucun envoi d'email).
 Copie fictive : un message « TEST, données fictives » envoyé au Telegram d'Amad, décision simulée en appelant
 l'URL d'attente depuis le conteneur. Puis premier passage réel (10 brouillons au plus) : Amad décide depuis Telegram
 sur son Mac.
+
+## 6. Limite connue (relecture du 27/10)
+
+Si n8n reste arrêté plus de 50 h pendant une attente, le brouillon peut être reproposé alors que l'ancienne
+exécution vit encore : un message Telegram en double, sans effet sur la décision (le second clic ne change rien).
+Correction possible : passer `notifie_at` à `enregistrer_decision` et ne le remettre à null que s'il n'a pas changé.

@@ -146,3 +146,16 @@ def test_decision_inconnue_refusee(conn, ajouter_prospects):
 @pytest.mark.parametrize("role", ["anon", "authenticated"])
 def test_non_executable_par_l_api(conn, fonction, role):
     assert conn.execute("select has_function_privilege(%s, %s, 'execute')", (role, fonction)).fetchone()[0] is False
+
+
+@pytest.mark.parametrize("statut", ["desinscrit", "ecarte", "valide"])
+@pytest.mark.parametrize("decision", ["valide", "rejete"])
+def test_decision_ignoree_si_le_prospect_n_est_plus_brouillon(conn, ajouter_prospects, statut, decision):
+    """Relecture du 27/10 : un clic sur un vieux message ne valide pas un prospect désinscrit ou écarté entre-temps."""
+    pid, mid = _brouillon(conn, ajouter_prospects)
+    conn.execute("update prospects set statut = %s where id = %s", (statut, pid))
+    assert _decider(conn, mid, decision) is None
+    assert _message(conn, mid)[0] == "en_attente"
+    assert _prospect(conn, pid)[0] == statut
+    assert conn.execute("select count(*) from evenements where prospect_id = %s and workflow = 'WF-07'",
+                        (pid,)).fetchone()[0] == 0
