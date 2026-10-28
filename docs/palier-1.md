@@ -67,6 +67,13 @@ et la démo Factur-X de deux minutes prête. Dépense du palier : moins de 10 �
   lance pas par `n8n execute` (la ligne de commande s'arrête avant les sous-workflows).
   Pour l'activer, Amad : recolle `supabase/schema.sql` ; crée le tunnel (compte Cloudflare, DNS du domaine chez
   Cloudflare) ; puis Claude publie WF-07b et WF-07.
+- **28/10 : tunnel en place et WF-07 publié.** `amaddiallo.dev` passé chez Cloudflare (DNS d'OVH > Vercel >
+  Cloudflare ; site et MX vérifiés, `amaddiallo.fr` intact), tunnel `prospection-n8n` sain, `n8n.amaddiallo.dev`
+  limité à `^/(webhook/|webhook-waiting/|webhook-waiting-telegram$)` (éditeur, API et formulaires fermés, vérifié de
+  l'extérieur, contournements compris). Les clics « dans la conversation » arrivent sur `/webhook-waiting-telegram`,
+  sans barre oblique : premier filtre trop strict, corrigé. Essai fictif de bout en bout réussi (clic « Valider »
+  d'Amad, décision `valide` lue). Fonctions SQL appliquées par Claude (autorisation d'Amad du 27/10). WF-07 propose
+  10 brouillons par heure, de 9 h à 19 h en semaine : 17 en attente au 28/10.
 - **Pied de mail et RGPD** : recherche du 27/10 dans `docs/juridique/2026-10-27-information-rgpd-premier-email.md`
   (sources CNIL, Légifrance, RGPD). Le pied actuel ne suffit pas : l'email vient de Dropcontact et non de « sources
   publiques » (article 14.2 f, page CNIL du 16/10/2026 sur les adresses reconstituées, sanction KASPR). Pied corrigé

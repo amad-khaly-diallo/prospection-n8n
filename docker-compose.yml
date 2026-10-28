@@ -103,7 +103,8 @@ services:
     security_opt: [no-new-privileges:true]
 
   # Tunnel Cloudflare (docs/plans/2026-10-27-tunnel.md), indispensable à WF-07 : Telegram refuse les boutons vers
-  # localhost. Démarre seulement avec --profile tunnel. Le nom public ne sert que /webhook/ et /webhook-waiting/
+  # localhost. Démarre seulement avec --profile tunnel. Le nom public ne sert que /webhook/, /webhook-waiting/ et
+  # /webhook-waiting-telegram (clics dans la conversation)
   # (règle posée dans Cloudflare) : l'éditeur n8n reste sur cette machine.
   tunnel:
     image: cloudflare/cloudflared:2025.10.0
