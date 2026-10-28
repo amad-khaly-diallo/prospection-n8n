@@ -34,7 +34,25 @@ et la démo Factur-X de deux minutes prête. Dépense du palier : moins de 10 �
   juillet 2026), Zimbra Starter à 0,36 € TTC par mois et par compte (page OVHcloud). Environ 15 € la première
   année pour les deux boîtes et le domaine.
 
-## Où on s'est arrêté (27/10/2026)
+## Où on s'est arrêté (28/10/2026, fin de session)
+
+**Reprise rapide.** Chaîne réelle WF-01 à WF-07 en place. 18 cabinets analysés, 17 brouillons (`redaction_v1`)
+proposés sur Telegram par WF-07 (publié, toutes les heures de 9 h à 19 h en semaine, 10 par passage) via le tunnel
+`n8n.amaddiallo.dev`. Interface de consultation : http://localhost:8090 (démo fictive : `--profile demo`, port 8081).
+Rien n'est envoyé : WF-08 n'existe pas (palier 2, pas avant le 8/11). Dernier état vérifié : 793 tests passés.
+
+À faire ensuite, dans l'ordre :
+1. Suivre les décisions d'Amad sur Telegram (`interface` > Messages, ou comptages SQL) ; relire avec lui les brouillons.
+2. Décision d'Amad sur le pied de mail RGPD (`docs/juridique/2026-10-27-information-rgpd-premier-email.md` : lien
+   vers une page d'information ou non, identité et SIREN, rôle de Dropcontact). Puis `redaction_v2` (pied corrigé,
+   corps visé autour de 75 mots, objets plus courts) et régénération des brouillons non validés.
+3. Palier 2 : WF-08 Envoi (SMTP `khaly@amaddiallo.fr`, quota 5 par jour, envoi test vers Amad d'abord), WF-09
+   réponses et « stop », WF-00 orchestrateur. Rien de réel sans accord d'Amad.
+4. Points ouverts : copies d'essai inactives à supprimer dans n8n (WF-05, WF-06, WF-07 « essai ») ; doublon possible
+   de message Telegram si n8n reste arrêté plus de 50 h (plan WF-07, section 6) ; Postgres 17 pour la base de n8n.
+
+Détail des jours précédents :
+
 
 - Chaîne réelle passée de bout en bout jusqu'à **WF-05** : 18 cabinets de la zone en `analyse` (3 en confiance
   haute, 15 en confiance moyenne, toutes les citations vérifiées), 1 écarté en `hors_cible`. 2 cabinets parisiens
