@@ -48,9 +48,11 @@ et la démo Factur-X de deux minutes prête. Dépense du palier : moins de 10 �
   (`prompts/redaction_v3.md`) : son message, retravaillé avec lui (demande d'avis d'un expert-comptable, échéance
   PME de septembre 2027 vérifiée sur service-public.gouv.fr). Le corps est un modèle fixe ; le modèle d'IA ne
   donne que la clientèle (« d'artisans »…). 806 tests passés. `redaction_v2` n'a jamais servi.
-- Suite : Amad lance `docker compose --profile tunnel up -d` (refusé à Claude par le contrôle automatique : ouvre
-  n8n sur Internet) > réimporter WF-06 > `select remettre_en_redaction('redaction_v3')` (17 brouillons) > WF-06 >
-  WF-07 propose les nouveaux brouillons.
+- Pile relancée et WF-06 v3 importé le 06/11. Au démarrage de Docker, WF-07 a reproposé les 17 brouillons v1 sur
+  Telegram (06/11, 14 h et 15 h, heure de Paris) : `remettre_en_redaction('redaction_v3')` a rendu 0, comme prévu
+  (attente de moins de 50 h). Amad ne clique pas sur ces messages. **Reprise : à partir du dimanche 08/11 vers 17 h
+  (heure de Paris), avant le lundi 9 h**, relancer `select remettre_en_redaction('redaction_v3')` (17 attendus), puis
+  lancer WF-06 ; WF-07 propose les brouillons v3 à partir du lundi 9 h.
 - Nouveau point : purge des prospects non contactés dans le mois (engagement de la page), avant le 27/11 environ.
 
 ## Où on s'est arrêté (28/10/2026, fin de session)
