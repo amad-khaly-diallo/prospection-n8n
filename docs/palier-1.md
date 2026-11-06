@@ -34,6 +34,21 @@ et la démo Factur-X de deux minutes prête. Dépense du palier : moins de 10 �
   juillet 2026), Zimbra Starter à 0,36 € TTC par mois et par compte (page OVHcloud). Environ 15 € la première
   année pour les deux boîtes et le domaine.
 
+## Où on s'est arrêté (06/11/2026)
+
+- Pied RGPD tranché par Amad : lien vers `amaddiallo.dev/donnees`, entrepreneur individuel ; contrats Dropcontact
+  et Anthropic lus (`docs/juridique/2026-10-27-information-rgpd-premier-email.md`, section 9).
+- `redaction_v2` écrit (`prompts/redaction_v2.md`, recopié dans WF-06, 74 tests WF-06 passés) : pied corrigé, corps
+  visé 60 à 80 mots, objet 3 à 5 mots. **WF-06 à réimporter dans n8n.**
+- Texte de la page : `docs/juridique/page-donnees.md` (SIREN, adresse, quelques lieux de traitement à remplir par
+  Amad), à mettre en ligne avant tout envoi réel.
+- Fonction `remettre_en_redaction(version)` ajoutée au schéma avec ses tests, **pas encore exécutés** (Docker
+  arrêté) ni appliquée sur Supabase.
+- Suite : Docker lancé > pytest > appliquer la fonction > relancer n8n et le tunnel (les attentes Telegram du 28/10
+  expirent d'elles-mêmes) > réimporter WF-06 > `select remettre_en_redaction('redaction_v2')` (17 brouillons) >
+  WF-06 > WF-07 propose les nouveaux brouillons.
+- Nouveau point : purge des prospects non contactés dans le mois (engagement de la page), avant le 27/11 environ.
+
 ## Où on s'est arrêté (28/10/2026, fin de session)
 
 **Reprise rapide.** Chaîne réelle WF-01 à WF-07 en place. 18 cabinets analysés, 17 brouillons (`redaction_v1`)

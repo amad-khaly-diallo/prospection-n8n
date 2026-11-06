@@ -228,3 +228,60 @@ En français, phrases simples (art. 12, S5 ; leçon KASPR sur la langue, S9). Sa
   https://www.cnil.fr/fr/questions-reponses-sur-les-referentiels-relatifs-la-gestion-des-activites-commerciales-et-des
 - S11. CNIL, « Exemple d'information de prospects (prospection commerciale par voie postale) » (07/02/2022) :
   https://www.cnil.fr/fr/exemple-dinformation-de-prospects-prospection-commerciale-par-voie-postale
+
+## 9. Décisions d'Amad et lecture des contrats (06/11/2026)
+
+### 9.1 Décisions
+
+- **Lien vers une page complète : oui.** Le premier email porte un seul lien, `{{expediteur_site}}/donnees`, sur le
+  domaine de la signature et sans traceur. La règle « sans lien » du cahier (section 6) devient « un seul lien, vers
+  son propre domaine ».
+- **Responsable du traitement : Amad, entrepreneur individuel.** SIREN et adresse à écrire par Amad sur la page.
+- **Contrats lus par Claude** (ci-dessous). Pied appliqué dans `prompts/redaction_v2.md`, texte de la page dans
+  `docs/juridique/page-donnees.md`.
+- Toutes les adresses viennent de Dropcontact (WF-03) : une seule phrase sur la source suffit dans le pied.
+
+### 9.2 Dropcontact (pages lues le 06/11/2026)
+
+| # | Constat | Source |
+| --- | --- | --- |
+| 9.2.1 | Le client est « Responsable de traitement » et Dropcontact « Sous-traitant ». | S12 |
+| 9.2.2 | « il incombe au Responsable de traitement d'informer les personnes concernées » : l'information de l'article 14 nous revient. | S12 |
+| 9.2.3 | Le DPA s'applique par une « case à cocher dans le formulaire d'inscription » (CGU 16.2), sans signature séparée. | S13 |
+| 9.2.4 | Sous-traitants ultérieurs « avec des serveurs au sein de l'UE » : AWS (Irlande), Scaleway, OVH, IONOS. Mais la charte (section 9) mentionne des sous-traitants « dont certains sont situés aux Etats-Unis ». Contradiction non résolue : à demander à data@dropcontact.io si besoin. | S12, S14 |
+| 9.2.5 | Méthode : « Un prénom, un nom et le site web de l'entreprise suffisent » ; « Les adresses emails sont testées et vérifiées automatiquement ». Les pages ne disent pas « déduite » : le pied dit donc « trouvée et vérifiée ». | S15 |
+| 9.2.6 | Conservation : seule durée écrite, destruction « au plus tard un mois après la fin des Services ». Le DPA (III.2) permet aussi à Dropcontact de traiter les données pour « améliorer la technologie » : usage propre discutable pour un sous-traitant, non tranché. | S12 |
+
+### 9.3 Anthropic, API Claude (pages lues le 06/11/2026)
+
+| # | Constat | Source |
+| --- | --- | --- |
+| 9.3.1 | « Customer is the controller and Anthropic is Customer's processor. » | S16 |
+| 9.3.2 | Le DPA est « incorporated into these Terms by reference » : il s'applique sans signature. | S17, S18 |
+| 9.3.3 | Entité pour un client de l'EEE : Anthropic Ireland, Limited. | S17 |
+| 9.3.4 | **Transfert hors UE** : « data is stored in the US » ; trafic routé vers les États-Unis, l'Europe, l'Asie ou l'Australie. Aucune option de stockage ou d'inférence dans l'UE (seuls « us » et « global »). Mécanisme : clauses contractuelles types (modules 2 et 3) incluses dans le DPA. Le Data Privacy Framework n'est cité dans aucune page lue. | S16, S19, S20 |
+| 9.3.5 | Conservation API : suppression « within 30 days » ; jusqu'à 2 ans si un contrôle d'usage signale la requête. | S21 |
+| 9.3.6 | Pas d'entraînement par défaut sur les données de l'API. | S17, S22 |
+| 9.3.7 | Liste des sous-traitants ultérieurs (trust.anthropic.com) illisible par l'outil : non vérifiée. | — |
+
+### 9.4 Conséquences
+
+- La page mentionne le transfert vers les États-Unis pour l'IA (14.1 f) ; le pied y renvoie.
+- **Engagement de la page à tenir par le code** : un prospect non contacté dans le mois qui suit la collecte est
+  supprimé (2.2.5). Rien ne le fait aujourd'hui. Les prospects collectés vers le 27/10 doivent être écrits avant
+  le 27/11 environ, ou purgés. À prévoir avec WF-08 (palier 2) ou une purge planifiée.
+- Restent à vérifier par Amad avant mise en ligne : SIREN et adresse, lieu de traitement de Supabase (région
+  eu-west-1, Irlande, à confirmer dans son DPA), Apify, Firecrawl ; adresse de la page de plainte CNIL.
+
+Sources ajoutées (consultées le 06/11/2026) :
+- S12. Dropcontact, « Contrat de traitement de données » (05/01/2026) : https://www.dropcontact.com/fr/protection-des-donnees
+- S13. Dropcontact, CGU (05/08/2025) : https://www.dropcontact.com/fr/cgu
+- S14. Dropcontact, charte données personnelles (05/08/2025) : https://www.dropcontact.com/fr/charte-donnees-personnelles
+- S15. Dropcontact, « Email finder » : https://www.dropcontact.com/fr/email-finder
+- S16. Anthropic, Data Processing Addendum : https://www.anthropic.com/legal/data-processing-addendum
+- S17. Anthropic, Commercial Terms of Service : https://www.anthropic.com/legal/commercial-terms
+- S18. Anthropic Privacy Center, DPA : https://privacy.claude.com/en/articles/7996862-how-do-i-view-and-sign-your-data-processing-addendum-dpa
+- S19. Anthropic Privacy Center, serveurs : https://privacy.claude.com/en/articles/7996890-where-are-your-servers-located-do-you-host-your-models-on-eu-servers
+- S20. Claude Platform, data residency : https://platform.claude.com/docs/en/build-with-claude/data-residency
+- S21. Anthropic Privacy Center, conservation : https://privacy.claude.com/en/articles/7996866-how-long-do-you-store-my-organization-s-data
+- S22. Anthropic Privacy Center, entraînement : https://privacy.claude.com/en/articles/7996868-is-my-data-used-for-model-training

@@ -469,6 +469,39 @@ begin
   return case when v_statut = 'brouillon' then 'en_attente' else v_statut end;
 end $$;
 
+-- régénération après un changement de consigne (ajout du 06/11, redaction_v2 : pied de mail RGPD corrigé). Lancée à
+-- la main. Seuls les brouillons sans décision, d'une autre version, et sans message Telegram encore en attente
+-- (proposé il y a moins de 50 heures) repartent en « analyse » ; WF-06 les réécrit (enregistrer_brouillon remplace
+-- le message). Un événement par prospect, sans le texte de l'email. Rend le nombre de prospects remis.
+create or replace function remettre_en_redaction(p_version text)
+returns int language plpgsql set search_path = public as $$
+declare
+  v_nb int;
+begin
+  if coalesce(trim(p_version), '') = '' then
+    raise exception 'version de prompt obligatoire';
+  end if;
+  with choisis as (
+    select m.id, m.prospect_id, m.prompt_version
+    from messages m join prospects p on p.id = m.prospect_id
+    where m.decision = 'en_attente' and p.statut = 'brouillon' and m.prompt_version is distinct from p_version
+      and (m.notifie_at is null or m.notifie_at < now() - interval '50 hours')
+    for update of m, p
+  ), messages_remis as (
+    update messages m set notifie_at = null from choisis c where m.id = c.id
+  ), remis as (
+    update prospects p set statut = 'analyse', verrou_at = null, derniere_erreur = null
+    from choisis c where p.id = c.prospect_id
+    returning p.id, c.prompt_version
+  )
+  insert into evenements (prospect_id, workflow, niveau, message, detail)
+  select id, 'WF-06', 'info', 'brouillon remis en rédaction',
+         jsonb_build_object('ancienne_version', prompt_version, 'nouvelle_version', p_version)
+  from remis;
+  get diagnostics v_nb = row_count;
+  return v_nb;
+end $$;
+
 -- avant l'appel Dropcontact (WF-03) : un prospect dont le domaine est dans desinscriptions est écarté en
 -- deja_desinscrit, sans que ses données partent chez un tiers. Rend les autres prospects identifiés du lot.
 create or replace function filtrer_desinscrits(p_ids text)
@@ -576,5 +609,6 @@ revoke all on function reserver_lot(text, int), maj_updated_at(), echec_prospect
   inserer_fiches(uuid, jsonb), enregistrer_identification(uuid, text, text, text, text),
   enregistrer_email(uuid, text, text), liberer_prospects(text, text, text), filtrer_desinscrits(text),
   enregistrer_scraping(uuid, text, text), enregistrer_analyse(uuid, jsonb, text),
-  enregistrer_brouillon(uuid, jsonb, text), reserver_validation(int), enregistrer_decision(uuid, text, text)
+  enregistrer_brouillon(uuid, jsonb, text), reserver_validation(int), enregistrer_decision(uuid, text, text),
+  remettre_en_redaction(text)
   from public, anon, authenticated;

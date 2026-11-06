@@ -13,7 +13,7 @@ from n8n_code import executer_par_item, executer_pour_tous
 
 RACINE = Path(__file__).resolve().parent.parent
 FICHIER = RACINE / "n8n" / "workflows" / "wf-06-redaction.json"
-PROMPT_MD = RACINE / "prompts" / "redaction_v1.md"
+PROMPT_MD = RACINE / "prompts" / "redaction_v2.md"
 
 pytestmark = pytest.mark.skipif(shutil.which("node") is None, reason="Node absent")
 
@@ -79,17 +79,17 @@ def test_requete_messages_api():
     assert requete["output_config"]["format"]["type"] == "json_schema"
     assert [m["role"] for m in requete["messages"]] == ["user"]
     assert not {"temperature", "top_p", "top_k", "thinking"} & set(requete)
-    assert (sortie["prospect_id"], sortie["essai"], sortie["prompt_version"]) == (PROSPECT["id"], 1, "redaction_v1")
+    assert (sortie["prospect_id"], sortie["essai"], sortie["prompt_version"]) == (PROSPECT["id"], 1, "redaction_v2")
     assert (sortie["tokens_entree"], sortie["tokens_sortie"]) == (0, 0)
     assert sortie["prenom"] == "Prénomfictif"
 
 
-def test_prompt_identique_au_fichier_redaction_v1():
+def test_prompt_identique_au_fichier_redaction_v2():
     attendu = re.sub(r"\{\{(\w+)\}\}", lambda m: PROSPECT[m.group(1)], _blocs("text")[0])
     assert _preparer()["requete"]["messages"][0]["content"] == attendu
 
 
-def test_schema_identique_au_fichier_redaction_v1():
+def test_schema_identique_au_fichier_redaction_v2():
     (schema,) = _blocs("json")
     assert _preparer()["requete"]["output_config"]["format"]["schema"] == json.loads(schema)
 
@@ -97,6 +97,30 @@ def test_schema_identique_au_fichier_redaction_v1():
 def test_pied_de_mail_identique_au_fichier():
     assert _preparer()["pied"] == _pied()
     assert "répondez « stop »" in _pied()
+
+
+def test_pied_informe_selon_l_article_14():
+    """Source de l'email, finalité et base légale, lien vers la page complète (docs/juridique, décision du 06/11)."""
+    pied = _preparer()["pied"]
+    assert "Dropcontact" in pied
+    assert "intérêt légitime" in pied
+    assert pied.endswith("https://expediteur.test/donnees")
+    assert "sources publiques" in pied
+
+
+def test_opposition_dans_un_paragraphe_a_part():
+    """Article 21.4 du RGPD : le droit d'opposition est présenté clairement et séparément."""
+    paragraphes = _preparer()["pied"].split("\n\n")
+    (opposition,) = [p for p in paragraphes if "opposer" in p]
+    assert opposition == "Vous pouvez vous opposer à tout nouvel envoi : répondez « stop »."
+
+
+def test_consigne_v2_plus_courte_que_les_controles():
+    """Le prompt vise 60 à 80 mots et 3 à 5 mots d'objet ; les contrôles gardent les bornes du cahier (90 et 6)."""
+    contenu = _preparer()["requete"]["messages"][0]["content"]
+    assert "entre 60 et 80 mots" in contenu and "Objet de 3 à 5 mots" in contenu
+    corps_85 = "Bonjour Prénomfictif, " + " ".join(["mot"] * 83)
+    assert _lire(_reponse({"objet": "six mots pour un objet ici", "corps": corps_85}))["controles_rates"] == []
 
 
 def test_valeurs_inserees_telles_quelles():
@@ -136,7 +160,7 @@ def test_brouillon_retenu_avec_le_pied():
     assert sortie["objet"] == EMAIL["objet"]
     assert sortie["corps"] == CORPS + "\n\n" + _pied()
     assert sortie["prospect_id"] == PROSPECT["id"]
-    assert (sortie["modele"], sortie["prompt_version"]) == ("claude-sonnet-5-5", "redaction_v1")
+    assert (sortie["modele"], sortie["prompt_version"]) == ("claude-sonnet-5-5", "redaction_v2")
     assert (sortie["tokens_entree"], sortie["tokens_sortie"]) == (900, 600)
     assert "requete" not in sortie and "pied" not in sortie
 
