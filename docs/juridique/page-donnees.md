@@ -16,7 +16,8 @@ données j'utilise, d'où elles viennent et comment exercer vos droits.
 
 ### Qui traite vos données
 
-[Prénom Nom], entrepreneur individuel, SIREN [numéro], [adresse professionnelle].
+Amad Khaly Diallo, entrepreneur individuel, SIREN 993 346 949, 60 rue François 1er, 75008 Paris (adresse de
+domiciliation).
 Contact : khaly@amaddiallo.fr. Je n'ai pas de délégué à la protection des données.
 
 ### Pourquoi

@@ -42,8 +42,8 @@ et la démo Factur-X de deux minutes prête. Dépense du palier : moins de 10 �
   visé 60 à 80 mots, objet 3 à 5 mots. **WF-06 à réimporter dans n8n.**
 - Texte de la page : `docs/juridique/page-donnees.md` (SIREN, adresse, quelques lieux de traitement à remplir par
   Amad), à mettre en ligne avant tout envoi réel.
-- Fonction `remettre_en_redaction(version)` ajoutée au schéma avec ses tests, **pas encore exécutés** (Docker
-  arrêté) ni appliquée sur Supabase.
+- Fonction `remettre_en_redaction(version)` ajoutée au schéma, testée (vue échouer puis passer ; 805 tests passés)
+  et appliquée sur Supabase le 06/11. Identité d'Amad (SIREN, adresse de domiciliation) écrite sur la page.
 - Suite : Docker lancé > pytest > appliquer la fonction > relancer n8n et le tunnel (les attentes Telegram du 28/10
   expirent d'elles-mêmes) > réimporter WF-06 > `select remettre_en_redaction('redaction_v2')` (17 brouillons) >
   WF-06 > WF-07 propose les nouveaux brouillons.
