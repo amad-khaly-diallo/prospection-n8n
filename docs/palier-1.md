@@ -44,9 +44,13 @@ et la démo Factur-X de deux minutes prête. Dépense du palier : moins de 10 �
   Amad), à mettre en ligne avant tout envoi réel.
 - Fonction `remettre_en_redaction(version)` ajoutée au schéma, testée (vue échouer puis passer ; 805 tests passés)
   et appliquée sur Supabase le 06/11. Identité d'Amad (SIREN, adresse de domiciliation) écrite sur la page.
-- Suite : Docker lancé > pytest > appliquer la fonction > relancer n8n et le tunnel (les attentes Telegram du 28/10
-  expirent d'elles-mêmes) > réimporter WF-06 > `select remettre_en_redaction('redaction_v2')` (17 brouillons) >
-  WF-06 > WF-07 propose les nouveaux brouillons.
+- Amad n'avait validé aucun brouillon v1 : trop semblables, rien sur l'intérêt du cabinet. **`redaction_v3`**
+  (`prompts/redaction_v3.md`) : son message, retravaillé avec lui (demande d'avis d'un expert-comptable, échéance
+  PME de septembre 2027 vérifiée sur service-public.gouv.fr). Le corps est un modèle fixe ; le modèle d'IA ne
+  donne que la clientèle (« d'artisans »…). 806 tests passés. `redaction_v2` n'a jamais servi.
+- Suite : Amad lance `docker compose --profile tunnel up -d` (refusé à Claude par le contrôle automatique : ouvre
+  n8n sur Internet) > réimporter WF-06 > `select remettre_en_redaction('redaction_v3')` (17 brouillons) > WF-06 >
+  WF-07 propose les nouveaux brouillons.
 - Nouveau point : purge des prospects non contactés dans le mois (engagement de la page), avant le 27/11 environ.
 
 ## Où on s'est arrêté (28/10/2026, fin de session)

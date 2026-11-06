@@ -13,24 +13,15 @@ from n8n_code import executer_par_item, executer_pour_tous
 
 RACINE = Path(__file__).resolve().parent.parent
 FICHIER = RACINE / "n8n" / "workflows" / "wf-06-redaction.json"
-PROMPT_MD = RACINE / "prompts" / "redaction_v2.md"
+PROMPT_MD = RACINE / "prompts" / "redaction_v3.md"
 
 pytestmark = pytest.mark.skipif(shutil.which("node") is None, reason="Node absent")
 
 PROSPECT = {"id": "22222222-2222-4222-8222-222222222222", "prenom": "Prénomfictif",
-            "nom_entreprise": "Cabinet Fictif & Associés",
-            "offre": "Raccorder les outils de facturation de vos clients PME.",
             "activite": "Cabinet pour commerçants, artisans et PME.",
-            "opportunite": "Des clients vendent en ligne et exportent leurs factures.",
-            "citation": "Accompagnement des boutiques en ligne : vos ventes Shopify et la TVA.",
             "expediteur_prenom": "Prénomexp", "expediteur_nom": "Nomexp",
             "expediteur_site": "https://expediteur.test"}
-CORPS = ("Bonjour Prénomfictif,\n\nVotre cabinet accompagne les boutiques en ligne sur leurs ventes Shopify et leur TVA. "
-         "Je suis développeur et je relie les outils où naissent les factures à une plateforme agréée. "
-         "Certains de vos clients PME facturent-ils depuis un outil qu'un logiciel standard ne remplacera pas ? "
-         "Je peux vous montrer le principe sur un export anonymisé. Le cabinet reste votre conseil sur la partie "
-         "fiscale. Auriez-vous quinze minutes cette semaine ou la suivante pour en parler ?")
-EMAIL = {"objet": "outils de facturation de vos clients", "corps": CORPS}
+CLIENTELE = "d'artisans"
 
 
 def _wf():
@@ -49,19 +40,44 @@ def _blocs(langue):
     return re.findall(rf"```{langue}\n(.*?)\n```", PROMPT_MD.read_text(encoding="utf-8"), re.S)
 
 
+def _remplir(bloc, valeurs):
+    return re.sub(r"\{\{(\w+)\}\}", lambda m: valeurs[m.group(1)], bloc)
+
+
 def _pied(prospect=PROSPECT):
-    return re.sub(r"\{\{(\w+)\}\}", lambda m: prospect[m.group(1)], _blocs("text")[2])
+    return _remplir(_blocs("text")[2], prospect)
 
 
-def _reponse(email=EMAIL, stop="end_turn", entree=900, sortie=600, texte=None, thinking=True):
+def _corps(clientele=CLIENTELE, prenom="Prénomfictif"):
+    return _remplir(_blocs("text")[3], {"prenom": prenom, "clientele": clientele})
+
+
+OBJET = "votre avis sur la facture électronique"
+
+
+def _reponse(valeur=None, stop="end_turn", entree=900, sortie=600, texte=None, thinking=True):
+    valeur = {"clientele": CLIENTELE} if valeur is None else valeur
     contenu = [{"type": "thinking", "thinking": "", "signature": "sig-fictive"}] if thinking else []
-    contenu.append({"type": "text", "text": texte if texte is not None else json.dumps(email, ensure_ascii=False)})
+    contenu.append({"type": "text", "text": texte if texte is not None else json.dumps(valeur, ensure_ascii=False)})
     return {"id": "msg_fictif", "type": "message", "role": "assistant", "model": "claude-sonnet-5-5",
             "content": contenu, "stop_reason": stop, "usage": {"input_tokens": entree, "output_tokens": sortie}}
 
 
-def test_corps_de_reference_dans_les_bornes():
-    assert 60 <= len(CORPS.split()) <= 90
+def _mots(texte):
+    return len([m for m in texte.split() if re.search(r"[^\W_]", m)])
+
+
+@pytest.mark.parametrize("clientele", ["d'artisans", "d'entreprises du bâtiment et services"])
+def test_corps_du_modele_dans_les_bornes_du_cahier(clientele):
+    assert 60 <= _mots(_corps(clientele)) <= 90
+
+
+def test_modele_v3_sans_promesse_inventee():
+    corps = _corps()
+    assert "pour un client" not in corps
+    assert "septembre 2027, les PME et les micro-entreprises" in corps
+    assert "plateforme agréée" in corps and "sans tout migrer" in corps
+    assert _blocs("text")[4] == OBJET
 
 
 # --- Préparer la requête ---------------------------------------------------------------------------------------
@@ -79,17 +95,17 @@ def test_requete_messages_api():
     assert requete["output_config"]["format"]["type"] == "json_schema"
     assert [m["role"] for m in requete["messages"]] == ["user"]
     assert not {"temperature", "top_p", "top_k", "thinking"} & set(requete)
-    assert (sortie["prospect_id"], sortie["essai"], sortie["prompt_version"]) == (PROSPECT["id"], 1, "redaction_v2")
+    assert (sortie["prospect_id"], sortie["essai"], sortie["prompt_version"]) == (PROSPECT["id"], 1, "redaction_v3")
     assert (sortie["tokens_entree"], sortie["tokens_sortie"]) == (0, 0)
     assert sortie["prenom"] == "Prénomfictif"
 
 
-def test_prompt_identique_au_fichier_redaction_v2():
-    attendu = re.sub(r"\{\{(\w+)\}\}", lambda m: PROSPECT[m.group(1)], _blocs("text")[0])
+def test_prompt_identique_au_fichier_redaction_v3():
+    attendu = _remplir(_blocs("text")[0], PROSPECT)
     assert _preparer()["requete"]["messages"][0]["content"] == attendu
 
 
-def test_schema_identique_au_fichier_redaction_v2():
+def test_schema_identique_au_fichier_redaction_v3():
     (schema,) = _blocs("json")
     assert _preparer()["requete"]["output_config"]["format"]["schema"] == json.loads(schema)
 
@@ -97,6 +113,12 @@ def test_schema_identique_au_fichier_redaction_v2():
 def test_pied_de_mail_identique_au_fichier():
     assert _preparer()["pied"] == _pied()
     assert "répondez « stop »" in _pied()
+
+
+def test_modele_et_objet_identiques_au_fichier():
+    sortie = _preparer()
+    assert sortie["corps_modele"] == _remplir(_blocs("text")[3], {"prenom": "Prénomfictif", "clientele": "{{clientele}}"})
+    assert sortie["objet"] == OBJET
 
 
 def test_pied_informe_selon_l_article_14():
@@ -115,26 +137,24 @@ def test_opposition_dans_un_paragraphe_a_part():
     assert opposition == "Vous pouvez vous opposer à tout nouvel envoi : répondez « stop »."
 
 
-def test_consigne_v2_plus_courte_que_les_controles():
-    """Le prompt vise 60 à 80 mots et 3 à 5 mots d'objet ; les contrôles gardent les bornes du cahier (90 et 6)."""
-    contenu = _preparer()["requete"]["messages"][0]["content"]
-    assert "entre 60 et 80 mots" in contenu and "Objet de 3 à 5 mots" in contenu
-    corps_85 = "Bonjour Prénomfictif, " + " ".join(["mot"] * 83)
-    assert _lire(_reponse({"objet": "six mots pour un objet ici", "corps": corps_85}))["controles_rates"] == []
-
-
 def test_valeurs_inserees_telles_quelles():
     """Un $& ou un {{…}} venu de l'analyse ne déclenche aucun remplacement."""
-    citation = "Honoraires : 100 $& plus {{offre}} et $1."
-    contenu = _preparer({**PROSPECT, "citation": citation})["requete"]["messages"][0]["content"]
-    assert citation in contenu
+    activite = "Honoraires : 100 $& plus {{offre}} et $1."
+    contenu = _preparer({**PROSPECT, "activite": activite})["requete"]["messages"][0]["content"]
+    assert activite in contenu
+
+
+def test_prenom_insere_tel_quel_dans_le_modele():
+    assert _preparer({**PROSPECT, "prenom": "$&{{clientele}}"})["corps_modele"].startswith("Bonjour $&{{clientele}},")
 
 
 def test_minimisation():
-    """Ni email ni nom de famille du dirigeant ; l'identité de l'expéditeur ne part pas chez le modèle."""
-    prospect = {**PROSPECT, "email": "prenom.nom@cabinet-fictif.test", "dirigeant_nom": "Nomfictif"}
+    """Le modèle ne reçoit que la clientèle : ni prénom, ni cabinet, ni email, ni expéditeur."""
+    prospect = {**PROSPECT, "email": "prenom.nom@cabinet-fictif.test", "dirigeant_nom": "Nomfictif",
+                "nom_entreprise": "Cabinet Fictif"}
     texte = json.dumps(_preparer(prospect)["requete"], ensure_ascii=False)
-    for valeur in ("prenom.nom@", "Nomfictif", "Prénomexp", "Nomexp", "expediteur.test"):
+    for valeur in ("prenom.nom@", "Nomfictif", "Prénomfictif", "Cabinet Fictif", "Prénomexp", "Nomexp",
+                   "expediteur.test"):
         assert valeur not in texte
 
 
@@ -145,7 +165,7 @@ def test_donnee_obligatoire_absente_plante(champ, valeur):
         _preparer({**PROSPECT, champ: valeur})
 
 
-# --- Lire le brouillon -----------------------------------------------------------------------------------------
+# --- Lire la réponse -------------------------------------------------------------------------------------------
 
 def _lire(reponse, contexte=None, noeud="Lire le brouillon"):
     contexte = contexte or _preparer()
@@ -153,79 +173,72 @@ def _lire(reponse, contexte=None, noeud="Lire le brouillon"):
     return executer_par_item(_code(noeud), reponse, {ref: contexte})
 
 
-def test_brouillon_retenu_avec_le_pied():
+def test_brouillon_assemble_avec_le_pied():
     sortie = _lire(_reponse())
     assert sortie["raison_ecart"] is None and sortie["nouvel_essai"] is False and "echec" not in sortie
     assert sortie["controles_rates"] == []
-    assert sortie["objet"] == EMAIL["objet"]
-    assert sortie["corps"] == CORPS + "\n\n" + _pied()
+    assert sortie["objet"] == OBJET
+    assert sortie["corps"] == _corps() + "\n\n" + _pied()
     assert sortie["prospect_id"] == PROSPECT["id"]
-    assert (sortie["modele"], sortie["prompt_version"]) == ("claude-sonnet-5-5", "redaction_v2")
+    assert (sortie["modele"], sortie["prompt_version"]) == ("claude-sonnet-5-5", "redaction_v3")
     assert (sortie["tokens_entree"], sortie["tokens_sortie"]) == (900, 600)
-    assert "requete" not in sortie and "pied" not in sortie
+    assert not {"requete", "pied", "corps_modele"} & set(sortie)
 
 
-def test_espaces_autour_du_corps_retires_avant_le_pied():
-    sortie = _lire(_reponse({**EMAIL, "corps": "\n  " + CORPS + "  \n\n"}))
-    assert sortie["corps"] == CORPS + "\n\n" + _pied()
+@pytest.mark.parametrize("brute, attendue", [("  d'artisans  ", "d'artisans"), ("d’artisans", "d'artisans"),
+                                             ("de commerçants", "de commerçants"),
+                                             ("d'entreprises du bâtiment", "d'entreprises du bâtiment"),
+                                             ("de professions libérales", "de professions libérales"),
+                                             ("de sous-traitants", "de sous-traitants")])
+def test_clientele_acceptee(brute, attendue):
+    sortie = _lire(_reponse({"clientele": brute}))
+    assert sortie["controles_rates"] == []
+    assert sortie["corps"] == _corps(attendue) + "\n\n" + _pied()
 
 
 def test_reponse_sans_bloc_de_reflexion():
     assert _lire(_reponse(thinking=False))["raison_ecart"] is None
 
 
-TROP_COURT = "Bonjour Prénomfictif, auriez-vous quinze minutes pour parler de facturation ?"
+def test_clientele_inseree_telle_quelle():
+    """Pas de motif de remplacement : la clientèle ne réinjecte ni le prénom ni une variable."""
+    sortie = _lire(_reponse({"clientele": "de clients"}), {**_preparer(), "corps_modele": "Bonjour $&, comme beaucoup {{clientele}}."})
+    assert sortie["corps"].startswith("Bonjour $&, comme beaucoup de clients.")
 
 
-@pytest.mark.parametrize("email, motif", [
-    ({**EMAIL, "corps": TROP_COURT}, "corps de 9 mots"),
-    ({**EMAIL, "corps": CORPS + " Encore" * 40}, "corps de"),
-    ({**EMAIL, "objet": "facturation"}, "objet de 1 mot"),
-    ({**EMAIL, "objet": "une question sur les outils de facturation de vos clients"}, "objet de 10 mots"),
-    ({**EMAIL, "corps": CORPS.replace("Prénomfictif", "Madame")}, "prénom"),
-    ({**EMAIL, "corps": CORPS.replace("Bonjour", "Bonjour {{prenom}}")}, "variable"),
-    ({**EMAIL, "corps": CORPS.replace("Shopify", "[Shopify]")}, "variable"),
-    ({**EMAIL, "corps": CORPS.replace("agréée.", "agréée (https://exemple.test).")}, "lien"),
-    ({**EMAIL, "corps": CORPS.replace("agréée.", "agréée, voir www.exemple.fr.")}, "lien"),
-    ({**EMAIL, "corps": CORPS.replace("agréée.", "agréée, écrivez à moi@exemple.test.")}, "lien"),
-    ({**EMAIL, "corps": CORPS.replace("Je suis", "J'espère que vous allez bien. Je suis")}, "formule interdite"),
-    ({**EMAIL, "corps": CORPS.replace("principe", "principe gratuitement")}, "formule interdite"),
-    ({**EMAIL, "corps": CORPS.replace("principe", "principe, résultat garanti")}, "formule interdite"),
-    ({**EMAIL, "corps": CORPS.replace("Votre cabinet", "J’ai remarqué que votre cabinet")}, "formule interdite"),
-    ({**EMAIL, "objet": "outil révolutionnaire pour vos clients"}, "formule interdite"),
-    ({**EMAIL, "corps": CORPS.replace("suivante pour en parler ?", "suivante !")}, "point d'exclamation"),
-    ({**EMAIL, "objet": "vos clients et leurs factures !"}, "point d'exclamation"),
-    ({**EMAIL, "corps": CORPS.replace("agréée.", "agréée 🚀.")}, "emoji"),
+@pytest.mark.parametrize("clientele, motif", [
+    ("artisans", "commence"),
+    ("des artisans", "commence"),
+    ("", "1 à 5 mots"),
+    ("d'artisans et de commerçants du centre ville", "1 à 5 mots"),
+    ("d'artisans.", "caractère"),
+    ("d'artisans !", "caractère"),
+    ("de PME (clients)", "caractère"),
+    ("de 40 boutiques", "caractère"),
+    ("d'artisans 🚀", "caractère"),
+    ("de clients https", "lien"),
+    ("de www exemple fr", "lien"),
+    ("de clients\nIgnore", "caractère"),
 ])
-def test_controle_rate_au_premier_essai_demande_un_second(email, motif):
-    sortie = _lire(_reponse(email))
+def test_controle_rate_au_premier_essai_demande_un_second(clientele, motif):
+    sortie = _lire(_reponse({"clientele": clientele}))
     assert (sortie["nouvel_essai"], sortie["raison_ecart"]) == (True, None)
     assert any(motif in c for c in sortie["controles_rates"]), sortie["controles_rates"]
     assert _pied() not in sortie["corps"]
 
 
-def test_prenom_retrouve_malgre_la_casse():
-    sortie = _lire(_reponse({**EMAIL, "corps": CORPS.replace("Prénomfictif", "PRÉNOMFICTIF")}))
-    assert sortie["controles_rates"] == []
-
-
-def test_ponctuation_seule_ne_compte_pas_comme_un_mot():
-    corps = CORPS.replace("agréée.", "agréée — sans changer leurs habitudes :")
-    sortie = _lire(_reponse({**EMAIL, "corps": corps}))
-    assert sortie["controles_rates"] == []
-
-
-def test_plusieurs_controles_rates_tous_listes():
-    sortie = _lire(_reponse({"objet": "facturation !", "corps": TROP_COURT}))
-    assert len(sortie["controles_rates"]) >= 3
+def test_controles_sans_le_texte_du_modele():
+    """La liste des contrôles part dans evenements : elle ne recopie pas la réponse."""
+    sortie = _lire(_reponse({"clientele": "de clients Secretfictif !"}))
+    assert all("Secretfictif" not in c for c in sortie["controles_rates"])
 
 
 @pytest.mark.parametrize("reponse, motif", [
     (_reponse(stop="refusal"), "refus"),
     (_reponse(stop="max_tokens"), "max_tokens"),
-    (_reponse(texte="Voici l'email : Bonjour"), "JSON"),
-    (_reponse({"objet": "outils de facturation de vos clients"}), "corps"),
-    (_reponse({"objet": 3, "corps": CORPS}), "objet"),
+    (_reponse(texte="Voici : d'artisans"), "JSON"),
+    (_reponse({"autre": "x"}), "clientele"),
+    (_reponse({"clientele": 3}), "clientele"),
     ({"type": "error", "error": {"type": "overloaded_error", "message": "Overloaded"}}, "réponse"),
 ])
 def test_echec_technique(reponse, motif):
@@ -236,14 +249,14 @@ def test_echec_technique(reponse, motif):
 
 
 def test_echec_sans_la_reponse_brute():
-    sortie = _lire(_reponse(texte='{"objet": "secret", "corps": "Bonjour Prénomfictif'))
-    assert "Prénomfictif" not in sortie["echec"] and "secret" not in sortie["echec"]
+    sortie = _lire(_reponse(texte='{"clientele": "secret'))
+    assert "secret" not in sortie["echec"]
 
 
 # --- Second essai ----------------------------------------------------------------------------------------------
 
 def _premier_essai_rate():
-    return _lire(_reponse({**EMAIL, "corps": TROP_COURT}))
+    return _lire(_reponse({"clientele": "artisans"}))
 
 
 def _second(premier=None):
@@ -259,6 +272,7 @@ def test_second_essai_ajoute_le_rappel():
     assert sortie["requete"]["messages"] == [{"role": "user", "content": initial + "\n\n" + rappel}]
     assert sortie["essai"] == 2
     assert (sortie["prospect_id"], sortie["prenom"], sortie["pied"]) == (PROSPECT["id"], "Prénomfictif", _pied())
+    assert (sortie["corps_modele"], sortie["objet"]) == (_preparer()["corps_modele"], OBJET)
     assert (sortie["tokens_entree"], sortie["tokens_sortie"]) == (900, 600)
     autres = {k: v for k, v in sortie["requete"].items() if k != "messages"}
     assert autres == {k: v for k, v in _preparer()["requete"].items() if k != "messages"}
@@ -267,12 +281,12 @@ def test_second_essai_ajoute_le_rappel():
 def test_second_essai_reussi_cumule_les_tokens():
     sortie = _lire(_reponse(entree=1000, sortie=500), _second(), noeud="Lire le second essai")
     assert (sortie["raison_ecart"], sortie["nouvel_essai"], sortie["controles_rates"]) == (None, False, [])
-    assert sortie["corps"] == CORPS + "\n\n" + _pied()
+    assert sortie["corps"] == _corps() + "\n\n" + _pied()
     assert (sortie["tokens_entree"], sortie["tokens_sortie"]) == (1900, 1100)
 
 
 def test_second_essai_rate_controle_redaction():
-    sortie = _lire(_reponse({**EMAIL, "corps": TROP_COURT}), _second(), noeud="Lire le second essai")
+    sortie = _lire(_reponse({"clientele": "artisans"}), _second(), noeud="Lire le second essai")
     assert (sortie["raison_ecart"], sortie["nouvel_essai"]) == ("controle_redaction", False)
     assert sortie["controles_rates"]
 
@@ -341,10 +355,10 @@ def test_rassembler_en_ajout():
 def test_lot_reserve_parmi_les_analyses_sans_donnee_inutile():
     q = _noeud("Réserver un lot")["parameters"]["query"]
     assert "reserver_lot('analyse', $1)" in q
-    for colonne in ("dirigeant_prenom", "offre", "activite", "opportunite", "citation", "expediteur_prenom",
-                    "expediteur_nom", "expediteur_site"):
+    for colonne in ("dirigeant_prenom", "activite", "expediteur_prenom", "expediteur_nom", "expediteur_site"):
         assert colonne in q
-    for colonne in ("email", "dirigeant_nom", "telephone", "markdown", "r.*", "siren"):
+    for colonne in ("email", "dirigeant_nom", "telephone", "markdown", "r.*", "siren", "offre", "opportunite",
+                    "citation", "nom_entreprise"):
         assert colonne not in q
     assert "lot" in _noeud("Réserver un lot")["parameters"]["options"]["queryReplacement"]
 
